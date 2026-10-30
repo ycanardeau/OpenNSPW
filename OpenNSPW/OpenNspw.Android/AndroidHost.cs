@@ -36,6 +36,9 @@ internal sealed class AndroidHost(Activity activity) : IAppHost
 	// About 1.8 on a phone, and none on a tablet.
 	public float BattleZoom => Math.Clamp(5 / ShortSideInches, 1, 2.5f);
 
+	// No Bluetooth on Android yet.
+	public IBluetoothRadio? Bluetooth => null;
+
 	public void ListenToText(GameWindow window, Action<char> typed) { }
 
 	// MonoGame's text box (KeyboardInput), one at a time: a field touched while one is shown is not edited. What is written
