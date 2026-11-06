@@ -9,18 +9,14 @@ internal sealed class DesktopBluetooth : IBluetoothRadio
 {
 	private DesktopBluetooth() { }
 
-	// Bluetooth, if the app can join over it and may use it: always on Windows; on macOS before 26, OpenNSPW.app
-	// declares why (tools/package-macos-app.sh), and without that macOS kills the app at its first Bluetooth call. On
-	// macOS 26, a Mac can only host, which the form doesn't offer alone. OPENNSPW_BLUETOOTH=1 turns it on anyway: for a
-	// build run from a terminal that may use Bluetooth, or to try a later macOS.
+	// Bluetooth, if the app may use it: always on Windows; on macOS, OpenNSPW.app declares why
+	// (tools/package-macos-app.sh), and without that macOS kills the app at its first Bluetooth call.
+	// OPENNSPW_BLUETOOTH=1 turns it on anyway: for a build run from a terminal that may use Bluetooth.
 	public static DesktopBluetooth? Create()
 	{
 		return
 			BluetoothTransport.IsSupported
-			&& (
-				BluetoothTransport.CanConnect && BluetoothTransport.IsAllowed
-				|| Environment.GetEnvironmentVariable("OPENNSPW_BLUETOOTH") == "1"
-			)
+			&& (BluetoothTransport.IsAllowed || Environment.GetEnvironmentVariable("OPENNSPW_BLUETOOTH") == "1")
 			? new DesktopBluetooth()
 			: null;
 	}
