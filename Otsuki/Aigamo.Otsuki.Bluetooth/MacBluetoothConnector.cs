@@ -141,17 +141,19 @@ internal sealed unsafe partial class MacBluetoothConnector
 			throw new InvalidOperationException("The main run loop runs only on the main thread.");
 	}
 
+	// Once for each address: IOBluetooth gives some devices twice, as on macOS 26.
 	[UnmanagedCallersOnly]
 	private static void AddPairedDevice(nint context, byte* address, byte* name)
 	{
 		try
 		{
-			if (GCHandle.FromIntPtr(context).Target is List<BluetoothDevice> devices)
+			var endPoint = BluetoothEndPoint.FromBytes(new ReadOnlySpan<byte>(address, 6));
+			if (
+				GCHandle.FromIntPtr(context).Target is List<BluetoothDevice> devices
+				&& !devices.Exists(d => d.EndPoint.Equals(endPoint))
+			)
 				devices.Add(
-					new BluetoothDevice(
-						BluetoothEndPoint.FromBytes(new ReadOnlySpan<byte>(address, 6)),
-						Marshal.PtrToStringUTF8((nint)name) ?? ""
-					)
+					new BluetoothDevice(endPoint, Marshal.PtrToStringUTF8((nint)name) ?? "")
 				);
 		}
 		catch (Exception) { }
