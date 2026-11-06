@@ -22,6 +22,17 @@ public static class BluetoothTransport
 	public static bool CanConnect => !OperatingSystem.IsMacOSVersionAtLeast(26);
 
 	/// <summary>
+	/// Runs the main thread's run loop once, without waiting: on macOS 26, IOBluetooth delivers its callbacks there, so
+	/// an app whose main thread runs a loop of its own that doesn't turn the run loop, such as a game's, calls this on
+	/// its main thread every frame. Elsewhere, it does nothing.
+	/// </summary>
+	public static void RunMainLoopOnce()
+	{
+		if (OperatingSystem.IsMacOS())
+			MacBluetoothConnector.RunMainLoop(TimeSpan.Zero);
+	}
+
+	/// <summary>
 	/// Runs the main thread's run loop until <paramref name="task"/> completes: on macOS 26, IOBluetooth delivers its
 	/// callbacks there, so an app whose main thread runs no run loop of its own, such as a console app, calls this on
 	/// its main thread. Elsewhere, it only waits.

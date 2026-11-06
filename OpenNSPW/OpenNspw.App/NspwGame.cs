@@ -231,6 +231,7 @@ internal sealed class NspwGame : Game
 
 		ViewportAdapter.Fit();
 		Pointer.Update();
+		Host.Bluetooth?.Update();
 		base.Update(gameTime);
 	}
 

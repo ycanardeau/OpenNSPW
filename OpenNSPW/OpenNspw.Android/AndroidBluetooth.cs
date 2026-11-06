@@ -305,4 +305,6 @@ internal sealed class AndroidBluetooth(Activity activity, BluetoothAdapter adapt
 	{
 		return new AndroidBluetoothConnector(_adapter, service, serviceName);
 	}
+
+	public void Update() { }
 }

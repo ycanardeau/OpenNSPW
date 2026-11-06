@@ -20,6 +20,9 @@ internal interface IBluetoothRadio
 
 	// Opens and accepts channels to `service`, published under `serviceName`.
 	IStreamConnector CreateConnector(Guid service, string serviceName);
+
+	// Called every frame on the UI's thread, for systems that tell of channels there.
+	void Update();
 }
 
 // Bluetooth for the games (docs/Bluetooth.md), on the host's radio. The multiplayer form chooses the device to join

@@ -44,4 +44,11 @@ internal sealed class DesktopBluetooth : IBluetoothRadio
 	{
 		return BluetoothTransport.CreateConnector(service, serviceName);
 	}
+
+	// On macOS 26, IOBluetooth tells of channels on the main thread's run loop, which MonoGame's loop doesn't turn: a host
+	// otherwise never accepts the guest's channel.
+	public void Update()
+	{
+		BluetoothTransport.RunMainLoopOnce();
+	}
 }
