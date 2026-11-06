@@ -13,8 +13,8 @@ namespace OpenNspw.App.Controls;
 // reports what the user does. Tab moves between the fields, Enter connects and Escape goes back.
 internal sealed class ConnectionForm : Form
 {
-	// How many paired devices the form offers.
-	private const int MaxDeviceButtons = 4;
+	// How many paired devices the form shows at a time, on pages that ‹ and › turn.
+	private const int DevicesPerPage = 4;
 
 	private readonly UIFonts _fonts;
 	private readonly IAppHost _appHost;
@@ -31,11 +31,16 @@ internal sealed class ConnectionForm : Form
 	// The computer's own Bluetooth address, which a host shows its guest.
 	private readonly TextField _localDevice;
 	private readonly DeviceButton[] _deviceButtons;
+	private readonly PageButton _previousDevices;
+	private readonly PageButton _nextDevices;
 	private readonly ActionButton _connect;
 	private bool _isHost;
 	private bool _overBluetooth;
 	private bool _canConnect;
 	private IReadOnlyList<BluetoothDevice> _pairedDevices = [];
+
+	// The page of paired devices shown.
+	private int _devicePage;
 
 	// Whether Bluetooth is on, once the devices have been read (ShowBluetoothDevices): null until then.
 	private bool? _isBluetoothOn;
@@ -82,6 +87,8 @@ internal sealed class ConnectionForm : Form
 
 	private bool ShowsPairedDevices => _overBluetooth && !_isHost && _pairedDevices.Count > 0;
 
+	private int DevicePages => Math.Max(1, (_pairedDevices.Count + DevicesPerPage - 1) / DevicesPerPage);
+
 	// Whether `device` is the one whose address is in the host's field.
 	private bool IsChosen(BluetoothDevice device)
 	{
@@ -114,11 +121,15 @@ internal sealed class ConnectionForm : Form
 		for (var i = 0; i < _deviceButtons.Length; i++)
 		{
 			var button = _deviceButtons[i];
-			button.Device = i < _pairedDevices.Count ? _pairedDevices[i] : null;
+			var index = _devicePage * DevicesPerPage + i;
+			button.Device = index < _pairedDevices.Count ? _pairedDevices[index] : null;
 			button.Visible = ShowsPairedDevices && button.Device is not null;
 			button.Enabled = _hasFilled;
 			button.IsChosen = button.Device is { } device && IsChosen(device);
 		}
+
+		_previousDevices.Visible = _nextDevices.Visible = ShowsPairedDevices && DevicePages > 1;
+		_previousDevices.Enabled = _nextDevices.Enabled = _hasFilled;
 
 		_connect.Enabled = _canConnect && _hasFilled;
 		_connect.Text =
@@ -126,6 +137,13 @@ internal sealed class ConnectionForm : Form
 			: !_canConnect ? Texts.Connecting
 			: _isHost ? Texts.HostGame
 			: Texts.JoinGame;
+	}
+
+	// Turns the pages of paired devices by `pages`, from the last to the first and back.
+	private void TurnDevicePages(int pages)
+	{
+		_devicePage = ((_devicePage + pages) % DevicePages + DevicePages) % DevicePages;
+		UpdateControls();
 	}
 
 	// The host's Bluetooth address, as typed or chosen.
@@ -223,6 +241,15 @@ internal sealed class ConnectionForm : Form
 		return button;
 	}
 
+	// A button that turns the pages of paired devices.
+	private PageButton CreatePageButton(DrawingRectangle bounds, int pages)
+	{
+		var button = new PageButton(pages) { Bounds = bounds, Visible = false };
+		button.Click += (_, _) => TurnDevicePages(button.Pages);
+		Controls.Add(button);
+		return button;
+	}
+
 	// appHost: what writes the fields' text where the system has its own text box (IAppHost.EditText). offersBluetooth:
 	// whether the app may use Bluetooth, so that the form offers it beside the Internet.
 	public ConnectionForm(UIFonts fonts, IAppHost appHost, bool offersBluetooth)
@@ -267,7 +294,7 @@ internal sealed class ConnectionForm : Form
 		_deviceButtons =
 		[
 			.. Enumerable
-				.Range(0, MaxDeviceButtons)
+				.Range(0, DevicesPerPage)
 				.Select(i =>
 					CreateDeviceButton(
 						new DrawingRectangle(
@@ -279,6 +306,8 @@ internal sealed class ConnectionForm : Form
 					)
 				),
 		];
+		_previousDevices = CreatePageButton(new DrawingRectangle(x + width - 64, y + 256, 30, 24), -1);
+		_nextDevices = CreatePageButton(new DrawingRectangle(x + width - 30, y + 256, 30, 24), 1);
 
 		_connect = new ActionButton(fonts)
 		{
@@ -340,7 +369,7 @@ internal sealed class ConnectionForm : Form
 	}
 
 	// Shows the computer's own Bluetooth address, which a guest joins, or null if Bluetooth is off, and the paired
-	// devices, which a guest can choose from, the chosen one first.
+	// devices, which a guest can choose from, the chosen one first, on the first page.
 	// localAddress: the device's own address; or where the system hides it, localName, its name, which guests see among
 	// their paired devices.
 	public void ShowBluetoothDevices(
@@ -352,7 +381,8 @@ internal sealed class ConnectionForm : Form
 		_showsLocalName = localAddress is null && localName is not null;
 		_localDevice.Text = localAddress ?? localName ?? "";
 		_isBluetoothOn = localAddress is not null || localName is not null;
-		_pairedDevices = [.. pairedDevices.OrderByDescending(IsChosen).Take(MaxDeviceButtons)];
+		_pairedDevices = [.. pairedDevices.OrderByDescending(IsChosen)];
+		_devicePage = 0;
 		UpdateControls();
 	}
 
@@ -382,6 +412,12 @@ internal sealed class ConnectionForm : Form
 			case Keys.Escape:
 				Canceled?.Invoke(this, EventArgs.Empty);
 				break;
+			case Keys.PageUp when ShowsPairedDevices:
+				TurnDevicePages(-1);
+				break;
+			case Keys.PageDown when ShowsPairedDevices:
+				TurnDevicePages(1);
+				break;
 		}
 	}
 
@@ -395,6 +431,25 @@ internal sealed class ConnectionForm : Form
 			_panelBounds.X + 32,
 			_panelBounds.Y + y,
 			2
+		);
+	}
+
+	// The label of the paired devices, and which page of them is shown, beside ‹ and ›.
+	private void PaintPairedDevices(Aigamo.Saruhashi.Graphics graphics)
+	{
+		PaintLabel(graphics, Texts.PairedDevices, 262);
+		if (DevicePages <= 1)
+			return;
+
+		var font = _fonts.Regular(12);
+		var page = $"{_devicePage + 1} / {DevicePages}";
+		Painter.Text(
+			graphics,
+			page,
+			font,
+			Theme.Muted,
+			_previousDevices.Bounds.Left - 10 - Painter.Measure(graphics, page, font).Width,
+			_panelBounds.Y + 261
 		);
 	}
 
@@ -446,7 +501,7 @@ internal sealed class ConnectionForm : Form
 				182
 			);
 			if (ShowsPairedDevices)
-				PaintLabel(g, Texts.PairedDevices, 262);
+				PaintPairedDevices(g);
 			else if (!_isHost && _isBluetoothOn is { } isOn)
 				PaintNoPairedDevices(g, isOn);
 		}

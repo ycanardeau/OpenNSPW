@@ -136,7 +136,7 @@ Done:
 - **The service:** hosts publish the game's application GUID (`g_guidApp`) as their service's UUID, under the name "OpenNSPW".
 - **The form:** where Bluetooth is offered, the multiplayer form chooses between the Internet and Bluetooth, the dialog's two service providers, below the choice between hosting and joining.
   - Over Bluetooth, a host sees the computer's own address, to tell the guest.
-  - A guest types the host's address, or picks one of up to four paired devices, each shown with its address. The one whose address is in the field is lit, and listed first. The last one joined is remembered in `ui.json`. With none paired, the form says to pair in the system's settings; with Bluetooth off, it says so.
+  - A guest types the host's address, or picks one of its paired devices, each shown with its address, four at a time on pages that ‹ and › (or Page Up and Page Down) turn. The one whose address is in the field is lit, and listed first. The last one joined is remembered in `ui.json`. With none paired, the form says to pair in the system's settings; with Bluetooth off, it says so.
   - The form gives the device to `AppBluetooth` on the game's thread before clicking OK, so `ChooseHost`, which the game calls there, answers with it instead of asking. That is the device picker.
   - An address that isn't one is reported under the form, and nothing is sent to the game.
   - The form touches Bluetooth only once Bluetooth is chosen, since the first call may ask the user for permission.
