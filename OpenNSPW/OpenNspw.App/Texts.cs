@@ -93,6 +93,11 @@ internal static class Texts
 		Pick("Such as 00:1A:7D:DA:71:13", "例: 00:1A:7D:DA:71:13");
 	public static string BluetoothOff => Pick("Bluetooth is off", "Bluetooth がオフです");
 	public static string PairedDevices => Pick("PAIRED DEVICES", "ペアリング済みのデバイス");
+	public static string NoPairedDevices =>
+		Pick(
+			"None. Pair with the host in the system's Bluetooth settings.",
+			"ありません。システム設定でホストとペアリングしてください。"
+		);
 	public static string InvalidBluetoothAddress =>
 		Pick(
 			"Enter the host's Bluetooth address, such as 00:1A:7D:DA:71:13, or choose a paired device.",

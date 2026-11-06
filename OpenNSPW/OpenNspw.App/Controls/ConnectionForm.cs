@@ -30,12 +30,15 @@ internal sealed class ConnectionForm : Form
 
 	// The computer's own Bluetooth address, which a host shows its guest.
 	private readonly TextField _localDevice;
-	private readonly ActionButton[] _deviceButtons;
+	private readonly DeviceButton[] _deviceButtons;
 	private readonly ActionButton _connect;
 	private bool _isHost;
 	private bool _overBluetooth;
 	private bool _canConnect;
 	private IReadOnlyList<BluetoothDevice> _pairedDevices = [];
+
+	// Whether Bluetooth is on, once the devices have been read (ShowBluetoothDevices): null until then.
+	private bool? _isBluetoothOn;
 
 	// Whether the form shows the device's own name rather than its address, which the system hides.
 	private bool _showsLocalName;
@@ -74,17 +77,17 @@ internal sealed class ConnectionForm : Form
 
 	public string Port => _port.Text;
 
-	// The host's Bluetooth address, as typed or chosen.
-	public string Device
-	{
-		get => _device.Text;
-		set => _device.Text = value;
-	}
-
 	// The last message the game showed, such as a failure to connect.
 	public string Status { get; set; } = "";
 
 	private bool ShowsPairedDevices => _overBluetooth && !_isHost && _pairedDevices.Count > 0;
+
+	// Whether `device` is the one whose address is in the host's field.
+	private bool IsChosen(BluetoothDevice device)
+	{
+		return BluetoothEndPoint.TryParse(_device.Text.Trim(), out var chosen)
+			&& chosen!.Equals(device.EndPoint);
+	}
 
 	private void UpdateControls()
 	{
@@ -111,10 +114,10 @@ internal sealed class ConnectionForm : Form
 		for (var i = 0; i < _deviceButtons.Length; i++)
 		{
 			var button = _deviceButtons[i];
-			button.Visible = ShowsPairedDevices && i < _pairedDevices.Count;
+			button.Device = i < _pairedDevices.Count ? _pairedDevices[i] : null;
+			button.Visible = ShowsPairedDevices && button.Device is not null;
 			button.Enabled = _hasFilled;
-			if (i < _pairedDevices.Count)
-				button.Text = _pairedDevices[i].Name;
+			button.IsChosen = button.Device is { } device && IsChosen(device);
 		}
 
 		_connect.Enabled = _canConnect && _hasFilled;
@@ -123,6 +126,17 @@ internal sealed class ConnectionForm : Form
 			: !_canConnect ? Texts.Connecting
 			: _isHost ? Texts.HostGame
 			: Texts.JoinGame;
+	}
+
+	// The host's Bluetooth address, as typed or chosen.
+	public string Device
+	{
+		get => _device.Text;
+		set
+		{
+			_device.Text = value;
+			UpdateControls();
+		}
 	}
 
 	// Whether the game can connect now: not while it is connecting.
@@ -197,18 +211,13 @@ internal sealed class ConnectionForm : Form
 	}
 
 	// A paired device, which fills the host's address when clicked.
-	private ActionButton CreateDeviceButton(DrawingRectangle bounds, int index)
+	private DeviceButton CreateDeviceButton(DrawingRectangle bounds)
 	{
-		var button = new ActionButton(_fonts)
-		{
-			Bounds = bounds,
-			FontSize = 14,
-			Visible = false,
-		};
+		var button = new DeviceButton(_fonts) { Bounds = bounds, Visible = false };
 		button.Click += (_, _) =>
 		{
-			if (index < _pairedDevices.Count)
-				_device.Text = _pairedDevices[index].EndPoint.ToString();
+			if (button.Device is { } device)
+				Device = device.EndPoint.ToString();
 		};
 		Controls.Add(button);
 		return button;
@@ -250,6 +259,7 @@ internal sealed class ConnectionForm : Form
 		_address = CreateField(new DrawingRectangle(x, y + 206, width, 40), Texts.Address);
 		_device = CreateField(new DrawingRectangle(x, y + 206, width, 40), Texts.HostDevice);
 		_device.PlaceholderText = Texts.HostDevicePlaceholder;
+		_device.Edited += (_, _) => UpdateControls();
 		_localDevice = CreateField(new DrawingRectangle(x, y + 206, width, 40), Texts.ThisDevice);
 		_localDevice.Enabled = false;
 		_localDevice.PlaceholderText = Texts.BluetoothOff;
@@ -264,9 +274,8 @@ internal sealed class ConnectionForm : Form
 							x + i % 2 * (width / 2 + 4),
 							y + 282 + i / 2 * 38,
 							width / 2 - 4,
-							32
-						),
-						i
+							34
+						)
 					)
 				),
 		];
@@ -331,7 +340,7 @@ internal sealed class ConnectionForm : Form
 	}
 
 	// Shows the computer's own Bluetooth address, which a guest joins, or null if Bluetooth is off, and the paired
-	// devices, which a guest can choose from.
+	// devices, which a guest can choose from, the chosen one first.
 	// localAddress: the device's own address; or where the system hides it, localName, its name, which guests see among
 	// their paired devices.
 	public void ShowBluetoothDevices(
@@ -342,7 +351,8 @@ internal sealed class ConnectionForm : Form
 	{
 		_showsLocalName = localAddress is null && localName is not null;
 		_localDevice.Text = localAddress ?? localName ?? "";
-		_pairedDevices = [.. pairedDevices.Take(MaxDeviceButtons)];
+		_isBluetoothOn = localAddress is not null || localName is not null;
+		_pairedDevices = [.. pairedDevices.OrderByDescending(IsChosen).Take(MaxDeviceButtons)];
 		UpdateControls();
 	}
 
@@ -388,6 +398,32 @@ internal sealed class ConnectionForm : Form
 		);
 	}
 
+	// Why a guest has no device to choose: none is paired, or Bluetooth is off.
+	private void PaintNoPairedDevices(Aigamo.Saruhashi.Graphics graphics, bool isBluetoothOn)
+	{
+		PaintLabel(graphics, Texts.PairedDevices, 262);
+		var font = _fonts.Regular(13);
+		foreach (
+			var (line, i) in Painter
+				.Wrap(
+					graphics,
+					isBluetoothOn ? Texts.NoPairedDevices : Texts.BluetoothOff,
+					font,
+					_panelBounds.Width - 64
+				)
+				.Take(3)
+				.Select((l, i) => (l, i))
+		)
+			Painter.Text(
+				graphics,
+				line,
+				font,
+				Theme.Muted,
+				_panelBounds.X + 32,
+				_panelBounds.Y + 284 + i * 20
+			);
+	}
+
 	protected override void OnPaint(PaintEventArgs e)
 	{
 		base.OnPaint(e);
@@ -411,6 +447,8 @@ internal sealed class ConnectionForm : Form
 			);
 			if (ShowsPairedDevices)
 				PaintLabel(g, Texts.PairedDevices, 262);
+			else if (!_isHost && _isBluetoothOn is { } isOn)
+				PaintNoPairedDevices(g, isOn);
 		}
 		else
 		{
