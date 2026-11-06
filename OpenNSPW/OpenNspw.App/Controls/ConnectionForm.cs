@@ -41,8 +41,18 @@ internal sealed class ConnectionForm : Form
 	private bool _showsLocalName;
 
 	// Until the dialog's fields come (Fill), first and after switching hosting or the service provider, which set them
-	// again: what is typed before would be lost, so the fields take nothing.
+	// again. The form shows the choice at once, and takes no other until then.
 	private bool _awaitsFill = true;
+
+	// Whether the dialog's fields have come once: until then, the form is dimmed.
+	private bool _hasFilled;
+
+	// Whether the user connected while the form awaited the fields, so that it connects once they come.
+	private bool _connectsOnFill;
+
+	// The address the dialog gave last for joining over the Internet, which the form shows as soon as that is chosen, as
+	// the dialog gives it again.
+	private string _joinAddress = "";
 
 	public event EventHandler? HostClicked;
 
@@ -80,36 +90,36 @@ internal sealed class ConnectionForm : Form
 	{
 		_host.IsPrimary = _isHost;
 		_join.IsPrimary = !_isHost;
-		_host.Enabled = _join.Enabled = _canConnect && !_awaitsFill;
+		_host.Enabled = _join.Enabled = _canConnect && _hasFilled;
 		if (_internet is not null && _bluetooth is not null)
 		{
 			_internet.IsSelected = !_overBluetooth;
 			_bluetooth.IsSelected = _overBluetooth;
-			_internet.Enabled = _bluetooth.Enabled = _canConnect && !_awaitsFill;
+			_internet.Enabled = _bluetooth.Enabled = _canConnect && _hasFilled;
 		}
 
-		_name.Enabled = _port.Enabled = !_awaitsFill;
-		_address.Enabled = !_isHost && !_awaitsFill;
+		_name.Enabled = _port.Enabled = _hasFilled;
+		_address.Enabled = !_isHost && _hasFilled;
 		_address.PlaceholderText = _isHost
 			? Texts.HostAddressPlaceholder
 			: Texts.JoinAddressPlaceholder;
 		_address.Visible = _port.Visible = !_overBluetooth;
 
 		_device.Visible = _overBluetooth && !_isHost;
-		_device.Enabled = !_awaitsFill;
+		_device.Enabled = _hasFilled;
 		_localDevice.Visible = _overBluetooth && _isHost;
 		for (var i = 0; i < _deviceButtons.Length; i++)
 		{
 			var button = _deviceButtons[i];
 			button.Visible = ShowsPairedDevices && i < _pairedDevices.Count;
-			button.Enabled = !_awaitsFill;
+			button.Enabled = _hasFilled;
 			if (i < _pairedDevices.Count)
 				button.Text = _pairedDevices[i].Name;
 		}
 
-		_connect.Enabled = _canConnect && !_awaitsFill;
+		_connect.Enabled = _canConnect && _hasFilled;
 		_connect.Text =
-			_awaitsFill ? "…"
+			!_hasFilled ? "…"
 			: !_canConnect ? Texts.Connecting
 			: _isHost ? Texts.HostGame
 			: Texts.JoinGame;
@@ -128,13 +138,18 @@ internal sealed class ConnectionForm : Form
 
 	private void Connect()
 	{
-		if (_canConnect && !_awaitsFill)
+		if (!_canConnect)
+			return;
+
+		if (_awaitsFill)
+			_connectsOnFill = true;
+		else
 			Connecting?.Invoke(this, EventArgs.Empty);
 	}
 
-	// One of two choices, each switching something through the dialog, which sets the fields again: the form shows that
-	// once Filled.
-	private T AddChoice<T>(T button, Func<bool> isChosen, Action click)
+	// One of two choices, each switching something through the dialog, which sets the fields again once Filled. The form
+	// shows the choice (choose) at once, so as not to flicker.
+	private T AddChoice<T>(T button, Func<bool> isChosen, Action choose, Action click)
 		where T : FlatButton
 	{
 		button.Click += (_, _) =>
@@ -142,6 +157,8 @@ internal sealed class ConnectionForm : Form
 			if (!isChosen() && !_awaitsFill)
 			{
 				_awaitsFill = true;
+				choose();
+				_address.Text = _isHost ? "" : _joinAddress;
 				UpdateControls();
 				click();
 			}
@@ -151,26 +168,23 @@ internal sealed class ConnectionForm : Form
 	}
 
 	// A segment of the choice between hosting and joining.
-	private ActionButton CreateSegment(
-		DrawingRectangle bounds,
-		string text,
-		Func<bool> isChosen,
-		Action click
-	)
+	private ActionButton CreateSegment(DrawingRectangle bounds, string text, bool isHost)
 	{
 		return AddChoice(
 			new ActionButton(_fonts) { Bounds = bounds, Text = text },
-			isChosen,
-			click
+			() => _isHost == isHost,
+			() => _isHost = isHost,
+			() => HostClicked?.Invoke(this, EventArgs.Empty)
 		);
 	}
 
 	// A tab of the choice between the Internet and Bluetooth, which switches the panel's fields.
-	private TabButton CreateTab(DrawingRectangle bounds, string text, Func<bool> isChosen)
+	private TabButton CreateTab(DrawingRectangle bounds, string text, bool overBluetooth)
 	{
 		return AddChoice(
 			new TabButton(_fonts) { Bounds = bounds, Text = text },
-			isChosen,
+			() => _overBluetooth == overBluetooth,
+			() => _overBluetooth = overBluetooth,
 			() => BluetoothClicked?.Invoke(this, EventArgs.Empty)
 		);
 	}
@@ -212,29 +226,23 @@ internal sealed class ConnectionForm : Form
 		KeyPreview = true;
 
 		var (x, width, y) = (_panelBounds.X + 32, _panelBounds.Width - 64, _panelBounds.Y);
-		_host = CreateSegment(
-			new DrawingRectangle(x, y + 32, width / 2, 40),
-			Texts.Host,
-			() => _isHost,
-			() => HostClicked?.Invoke(this, EventArgs.Empty)
-		);
+		_host = CreateSegment(new DrawingRectangle(x, y + 32, width / 2, 40), Texts.Host, true);
 		_join = CreateSegment(
 			new DrawingRectangle(x + width / 2, y + 32, width / 2, 40),
 			Texts.Join,
-			() => !_isHost,
-			() => HostClicked?.Invoke(this, EventArgs.Empty)
+			false
 		);
 		if (offersBluetooth)
 		{
 			_internet = CreateTab(
 				new DrawingRectangle(x, y - 44, 144, 32),
 				Texts.Internet,
-				() => !_overBluetooth
+				false
 			);
 			_bluetooth = CreateTab(
 				new DrawingRectangle(x + 160, y - 44, 144, 32),
 				Texts.Bluetooth,
-				() => _overBluetooth
+				true
 			);
 		}
 
@@ -291,7 +299,8 @@ internal sealed class ConnectionForm : Form
 	}
 
 	// Fills the fields with what the game's dialog has: the saved name and address, its default port, which it sets
-	// again whenever hosting is switched, and whether its service provider is Bluetooth.
+	// again whenever hosting is switched, and whether its service provider is Bluetooth. Over Bluetooth, the dialog
+	// empties the address and the port, which the form keeps for the Internet.
 	public void Fill(
 		string playerName,
 		bool isHost,
@@ -303,10 +312,22 @@ internal sealed class ConnectionForm : Form
 		_name.Text = playerName;
 		_isHost = isHost;
 		_overBluetooth = overBluetooth;
-		_address.Text = address;
-		_port.Text = port;
+		if (!overBluetooth)
+		{
+			_address.Text = address;
+			_port.Text = port;
+			if (!isHost)
+				_joinAddress = address;
+		}
+
 		_awaitsFill = false;
+		_hasFilled = true;
 		UpdateControls();
+		if (_connectsOnFill)
+		{
+			_connectsOnFill = false;
+			Connect();
+		}
 	}
 
 	// Shows the computer's own Bluetooth address, which a guest joins, or null if Bluetooth is off, and the paired

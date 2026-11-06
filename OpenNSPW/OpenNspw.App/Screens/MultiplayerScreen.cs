@@ -77,27 +77,6 @@ internal sealed class MultiplayerScreen(NspwGame game) : Screen(game)
 		}
 	}
 
-	// Switches between the Internet and Bluetooth in the dialog, with the name typed, which the dialog keeps.
-	private void ClickBluetooth()
-	{
-		_error = null;
-		if (FindDialog() is not { } dialog)
-		{
-			_needsFill = true;
-			return;
-		}
-
-		var (playerName, overBluetooth) = (_form.PlayerName, !_form.OverBluetooth);
-		var (session, game, window) = (_session, _session.Game, dialog.Window);
-		game.PostToGame(() =>
-		{
-			game.TypeDlgItemText(window, resource.IDC_PLAYER_NAME, playerName);
-			SelectServiceProvider(game, window, overBluetooth);
-			game.ShowChangedWindows();
-			session.PostDialogFilled();
-		});
-	}
-
 	private void ShowBluetoothDevices()
 	{
 		if (_hasBluetoothDevices || Game.Bluetooth is not { } bluetooth)
@@ -115,7 +94,34 @@ internal sealed class MultiplayerScreen(NspwGame game) : Screen(game)
 		_form.ShowBluetoothDevices(address, name, devices);
 	}
 
-	// Switches hosting in the dialog, which sets the address and the port again, as the original's does.
+	// Switches the dialog to the service provider the form shows, with the name typed, which the dialog keeps.
+	private void ClickBluetooth()
+	{
+		_error = null;
+		if (FindDialog() is not { } dialog)
+		{
+			_needsFill = true;
+			return;
+		}
+
+		if (_form.OverBluetooth)
+		{
+			ShowBluetoothDevices();
+		}
+
+		var (playerName, overBluetooth) = (_form.PlayerName, _form.OverBluetooth);
+		var (session, game, window) = (_session, _session.Game, dialog.Window);
+		game.PostToGame(() =>
+		{
+			game.TypeDlgItemText(window, resource.IDC_PLAYER_NAME, playerName);
+			SelectServiceProvider(game, window, overBluetooth);
+			game.ShowChangedWindows();
+			session.PostDialogFilled();
+		});
+	}
+
+	// Switches hosting in the dialog to what the form shows, which sets the address and the port again, as the original's
+	// does.
 	private void ClickHost()
 	{
 		_error = null;
@@ -126,12 +132,19 @@ internal sealed class MultiplayerScreen(NspwGame game) : Screen(game)
 			return;
 		}
 
-		var playerName = _form.PlayerName;
+		var (playerName, isHost) = (_form.PlayerName, _form.IsHost);
 		var (session, game, window) = (_session, _session.Game, dialog.Window);
 		game.PostToGame(() =>
 		{
 			game.TypeDlgItemText(window, resource.IDC_PLAYER_NAME, playerName);
-			game.ClickDlgItem(window, resource.IDC_HOST_SESSION);
+			if (
+				(game.IsDlgButtonChecked(window, resource.IDC_HOST_SESSION) == winuser.BST_CHECKED)
+				!= isHost
+			)
+			{
+				game.ClickDlgItem(window, resource.IDC_HOST_SESSION);
+			}
+
 			game.ShowChangedWindows();
 			session.PostDialogFilled();
 		});
