@@ -77,7 +77,7 @@ internal sealed class MultiplayerScreen(NspwGame game) : Screen(game)
 		}
 	}
 
-	// Switches between the Internet and Bluetooth in the dialog.
+	// Switches between the Internet and Bluetooth in the dialog, with the name typed, which the dialog keeps.
 	private void ClickBluetooth()
 	{
 		_error = null;
@@ -87,10 +87,11 @@ internal sealed class MultiplayerScreen(NspwGame game) : Screen(game)
 			return;
 		}
 
-		var overBluetooth = !_form.OverBluetooth;
+		var (playerName, overBluetooth) = (_form.PlayerName, !_form.OverBluetooth);
 		var (session, game, window) = (_session, _session.Game, dialog.Window);
 		game.PostToGame(() =>
 		{
+			game.TypeDlgItemText(window, resource.IDC_PLAYER_NAME, playerName);
 			SelectServiceProvider(game, window, overBluetooth);
 			game.ShowChangedWindows();
 			session.PostDialogFilled();
