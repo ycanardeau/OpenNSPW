@@ -186,6 +186,37 @@ public class SharedFunctionTests
 		}
 	}
 
+	// A unit added where one was sunk, which leaves its fields in the free slot: for each unit, sunk, a unit of its side and
+	// kind added (BattleRules.NewUnitsClearFormationSpeed).
+	[Theory]
+	[MemberData(nameof(Scenarios))]
+	[InlineData(209)]
+	public void AddUnitIsSetNewUnitOverASunkUnit(int scenario)
+	{
+		foreach (var game in States(scenario))
+		{
+			for (var m = 1; m <= game.MaxUnitId; m++)
+			{
+				var side = game.Units[m].Side;
+				var kind = game.Units[m].Kind;
+				if (side == Side.None)
+				{
+					continue;
+				}
+
+				game.Units[m].Side = Side.None;
+				Compare(
+					game,
+					$"set_new_unit({side}, {kind}) over unit {m}",
+					1,
+					() => game.RunAddUnit(side, kind, 1234.5, -2345.25, 135),
+					() => game.AddUnit(side, kind, 1234.5, -2345.25, 135)
+				);
+				game.Units[m].Side = side;
+			}
+		}
+	}
+
 	[Theory]
 	[MemberData(nameof(Scenarios))]
 	public void AddPlaneIsSetNewUnitPlane(int scenario)

@@ -159,6 +159,10 @@ public sealed record BattleRules(
 	bool ApproachesOnDrawnTick,
 	// Whether planes cannot be added to a full carrier.
 	bool FullCarriersRefusePlanes,
+	// Whether a new unit (AddUnit) clears its free slot's FormationSpeed, rather than keeping what a sunk unit left there.
+	// BUG(1.22): set_new_unit (0x41EE20) clears every field of the free slot it takes but for_form_spd (+0x4F0), so a new
+	// unit starts with the speed that a sunk unit's formation last asked of it. Kept as is for compatibility with 1.22.
+	bool NewUnitsClearFormationSpeed,
 	// The tick: whether it counts first, then the clouds and the detection, then the end, and cities run its unit loop.
 	bool TickOrderOf122,
 	// Effects: whether they draw from rand, as everything else, rather than from SharedRandom.
@@ -244,6 +248,7 @@ public sealed record BattleRules(
 		LaunchLockCountsLandingPlanes: true,
 		ApproachesOnDrawnTick: false,
 		FullCarriersRefusePlanes: true,
+		NewUnitsClearFormationSpeed: true,
 		TickOrderOf122: false,
 		EffectsDrawFromRand: false,
 		DeckPlacesDrawFromRand: false,
@@ -315,6 +320,7 @@ public sealed record BattleRules(
 		LaunchLockCountsLandingPlanes: false, // 0x4018F1
 		ApproachesOnDrawnTick: true, // 0x401AB4, 0x417555
 		FullCarriersRefusePlanes: false, // 0x41F060
+		NewUnitsClearFormationSpeed: false, // 0x41EE20
 		TickOrderOf122: true, // 0x401009 to 0x4010A3
 		EffectsDrawFromRand: true, // 0x419190
 		DeckPlacesDrawFromRand: true, // 0x402CA3
