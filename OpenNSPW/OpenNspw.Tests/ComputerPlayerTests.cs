@@ -1482,6 +1482,77 @@ public static class ComputerPlayerTests
 			_output.WriteLine($"{cases} cases, {planeOrders} ordering planes");
 			Assert.True(planeOrders > 0);
 		}
+
+		// The planes of a member's deck, not only of the flagship's, are the fleet's (sub_403A70): for each fleet, the
+		// attackers and bombers of each of its members but the flagship flying, with no target, free to take one.
+		[Theory]
+		[InlineData(9)]
+		[InlineData(103)]
+		[InlineData(105)]
+		[InlineData(106)]
+		[InlineData(203)]
+		public void PlanComputerStrategyTakesTheMembersPlanesAsCpuStrtgy(int scenario)
+		{
+			using var run = new SingleplayerRun(scenario);
+			var game = run.Game;
+			var cases = 0;
+			for (var point = 0; point < 2; point++)
+			{
+				run.Frames(point == 0 ? 100 : 300);
+				var frame = game.Renderer.FrameCount;
+				var units = UnitBytes(game);
+				var memory = State122.Save(game);
+				for (var f = 1; f <= 10; f++)
+				{
+					for (var k = 1; k < 18 && FleetOf(game, f).Members[k] != 0; k++)
+					{
+						var member = FleetOf(game, f).Members[k];
+						var planes = Enumerable
+							.Range(1, game.MaxUnitId)
+							.Where(p =>
+								game.Units[p].IsUsed
+								&& game.Units[p].Side == game.CpuSide
+								&& game.Units[p].Carrier == member
+								&& game.Units[p].Kind is UnitKind.Attacker or UnitKind.Bomber
+							)
+							.ToArray();
+						if (planes.Length == 0)
+						{
+							continue;
+						}
+
+						for (var seed = 0u; seed < 5; seed++)
+						{
+							Restore(game, units);
+							State122.Restore(game, memory);
+							game.Renderer.FrameCount = frame / 10 * 10 + f - 1;
+							foreach (var p in planes)
+							{
+								ref var plane = ref game.Units[p];
+								plane.PlaneState = UnitState.Flying;
+								plane.Mode = UnitMode.Move;
+								plane.Target = 0;
+								plane.Ammo = 1;
+							}
+
+							CompareStrategies(
+								game,
+								$"Scenario {scenario}, point {point}, fleet {f}, member {member}, seed {seed}",
+								seed
+							);
+							cases++;
+						}
+					}
+				}
+
+				Restore(game, units);
+				State122.Restore(game, memory);
+				game.Renderer.FrameCount = frame;
+			}
+
+			_output.WriteLine($"{cases} cases");
+			Assert.True(cases > 0);
+		}
 	}
 
 	// cpu_strtgy's helpers: its lists of targets, formations and places of reinforcements.
