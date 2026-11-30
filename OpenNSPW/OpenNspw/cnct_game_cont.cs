@@ -1548,7 +1548,8 @@ public unsafe partial class Nspw
 				Units[m].FormationNumber = 0;
 				Units[m].ForGroupLeader = 0;
 
-				Units[m].FormationSpeed = 0;
+				if (Rules.NewUnitsClearFormationSpeed)
+					Units[m].FormationSpeed = 0;
 
 				for (var n = 0; n <= 7; n++)
 				{

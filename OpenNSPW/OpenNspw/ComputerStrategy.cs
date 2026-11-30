@@ -365,10 +365,22 @@ public unsafe partial class Nspw
 		}
 	}
 
-	// sub_403A70: whether plane m belongs to fleet f, its carrier or base being the fleet's flagship.
+	// sub_403A70: whether plane m belongs to fleet f, its carrier or base being the fleet's flagship or one of its members,
+	// up to the first empty one.
 	private bool IsInFleet(int m, int f)
 	{
-		return Units[m].Carrier == FleetAt(f).Flagship;
+		ref var fleet = ref FleetAt(f);
+		var carrier = Units[m].Carrier;
+		if (carrier == fleet.Flagship)
+			return true;
+
+		for (var k = 0; MemberAt(ref fleet, k) != 0; k++)
+		{
+			if (carrier == MemberAt(ref fleet, k))
+				return true;
+		}
+
+		return false;
 	}
 
 	// The order's destination, moved 300 in a random direction: a strike on a base.
