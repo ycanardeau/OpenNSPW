@@ -923,7 +923,7 @@ public static class nspw_math
 
 		// 1.22 multiplies fpatan's result as it leaves it, to 64 bits.
 		drctn = _keepsX87Precision
-			? X87.Multiply(X87.Fpatan(dy, dx), all_head.RadiansToDegrees)
+			? X87Shortcut.MultiplyArcTangent(dy, dx, all_head.RadiansToDegrees)
 			: atan2(dy, dx) * all_head.RadiansToDegrees;
 		if (drctn < 0)
 			drctn = 360 + drctn;
@@ -951,7 +951,7 @@ public static class nspw_math
 			drctn = 90 - (drctn - 90);
 		// 1.22 divides by fcos's result as it leaves it, to 64 bits.
 		return _keepsX87Precision
-			? X87.Divide(dx, X87.Fcos(drctn * all_head.DegreesToRadians))
+			? X87Shortcut.DivideByCosine(dx, drctn * all_head.DegreesToRadians)
 			: dx / CosDegrees(drctn);
 	}
 }

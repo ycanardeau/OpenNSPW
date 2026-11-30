@@ -294,4 +294,65 @@ public class X87Tests
 			Assert.Equal(NativeX87.Distance(dx, dy), nspw_math.Distance(dx, dy));
 		}
 	}
+
+	// The register as the sum of two doubles, exactly: its 53 leading bits and the 11 others.
+	private static (double Hi, double Lo) Split(Extended register)
+	{
+		var sign = register.IsNegative ? -1.0 : 1.0;
+		return (
+			sign * Math.ScaleB((double)(register.Mantissa >> 11 << 11), register.Exponent),
+			sign * Math.ScaleB((double)(register.Mantissa & 0x7FF), register.Exponent)
+		);
+	}
+
+	private static void AssertNear((double Hi, double Lo) estimate, Extended register, string what)
+	{
+		var (hi, lo) = Split(register);
+		var error = Math.Abs((estimate.Hi - hi) + (estimate.Lo - lo)) / Math.Abs(hi);
+		Assert.True(
+			error <= Math.ScaleB(1, -61),
+			$"{what}: off by 2^{Math.Log2(error):F1} of the register"
+		);
+	}
+
+	// The arguments of fcos that X87Shortcut estimates, from 0 to π/2.
+	private static IEnumerable<double> CosineArguments(int count)
+	{
+		var random = new Random(3);
+		for (var i = 0; i < count; i++)
+		{
+			var x = Math.Abs(CosineArgument(random));
+			if (x < Math.PI / 2)
+				yield return x;
+		}
+	}
+
+	// The estimates are within 2^-61 of X87's registers, a quarter of X87Shortcut's margin.
+	[Fact]
+	public void TheShortcutsEstimatesAreNearTheRegisters()
+	{
+		foreach (var (dx, dy) in Vectors(500_000))
+			AssertNear(X87Shortcut.ArcTangent(dy, dx), X87.Fpatan(dy, dx), $"fpatan({dy:R}, {dx:R})");
+		var random = new Random(4);
+		for (var i = 0; i < 500_000; i++)
+		{
+			var (y, x) = (Wide(random), Wide(random));
+			AssertNear(X87Shortcut.ArcTangent(y, x), X87.Fpatan(y, x), $"fpatan({y:R}, {x:R})");
+		}
+		foreach (var x in CosineArguments(1_000_000))
+			AssertNear(X87Shortcut.Cosine(x), X87.Fcos(x), $"fcos({x:R})");
+	}
+
+	// The shortcut's doubles are X87's.
+	[Fact]
+	public void TheShortcutGivesX87sDoubles()
+	{
+		foreach (var (dx, dy) in Vectors(1_000_000))
+			Assert.Equal(
+				X87.Multiply(X87.Fpatan(dy, dx), all_head.RadiansToDegrees),
+				X87Shortcut.MultiplyArcTangent(dy, dx, all_head.RadiansToDegrees)
+			);
+		foreach (var x in CosineArguments(1_000_000))
+			Assert.Equal(X87.Divide(5450, X87.Fcos(x)), X87Shortcut.DivideByCosine(5450, x));
+	}
 }

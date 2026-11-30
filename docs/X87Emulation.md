@@ -44,7 +44,8 @@ correctly rounded, followed s6/303 past frame 331, and parted from it at frame 5
 With `BattleRules.DirectionsKeepX87Precision`, true for 1.22 and false for NSPW NET, `nspw_math` computes steps 1 and 3
 with `X87` (`OpenNSPW/OpenNspw/X87.cs`): `X87.Fpatan` and `X87.Fcos` give the 64-bit result as an `Extended` (a 64-bit
 mantissa, an exponent and a sign), and `X87.Multiply` and `X87.Divide` take it as `fmul` and `fdivr` do, with the exact
-product or quotient rounded once to a double. Network games keep NSPW NET's doubles (`nspw_math`, the C++ build's).
+product or quotient rounded once to a double; `X87Shortcut` gives the same doubles faster, and calls `X87` where it
+cannot tell (The shortcut, below). Network games keep NSPW NET's doubles (`nspw_math`, the C++ build's).
 
 The rule is read once a frame: `UpdateFrame` sets it for the frame on the game's thread (`nspw_math.KeepX87Precision`,
 a `[ThreadStatic]` flag), so that `nspw_math` keeps its signatures and its callers are unchanged.
@@ -67,6 +68,21 @@ executions.
 
 It allocates nothing, and computes the same everywhere: it uses integers only.
 
+### The shortcut
+`X87` takes some 400 ns for a direction and 450 for a distance's division, against 20 and 5 for doubles, which made a
+battle's frame twice as long. `nspw_math` calls `X87Shortcut` (`OpenNSPW/OpenNspw/X87Shortcut.cs`) instead, which
+gives the same doubles in about 50 and 40 ns:
+
+1. It estimates the exact arc tangent or cosine as the sum of two doubles, to about 2^-62: from a table of `atan(k/16)`,
+   or of `sin(k/16)` and `cos(k/16)`, and short series, with the x87's π and π/2, as `fpatan` puts back the octant and
+   `fcos` reduces its argument. The register is within about 2^-63 of the exact value.
+2. It multiplies or divides by the estimate, still as two doubles: the exact product or quotient, to about 2^-62.
+3. If that lies farther than 2^-59 of it from every midpoint between two doubles, the register's product or quotient
+   rounds to the same double, and the shortcut returns it. Otherwise, in about 2% of the calls, it calls `X87`.
+
+The check costs a few operations; the estimate is the cost. The estimates use the four operations and
+`Math.FusedMultiplyAdd` only, which round correctly, so they too compute the same everywhere.
+
 ### Tests
 `X87Tests` compares `X87` with the x87 itself. On Windows x64, which keeps the x87 usable, it runs `fpatan`, `fcos`,
 1.22's direction (`fpatan`, `fmul`) and its distance (`fcos`, `fdivp`) natively, through small thunks of machine code,
@@ -75,6 +91,9 @@ under control word `0x27F`, and compares every bit:
 - `FpatanIsTheX87s`: edge cases, 500,000 vectors of the battle's range and 500,000 of any size.
 - `FcosIsTheX87s`: edge cases and 1,000,000 arguments of 0 to π/2.
 - `DirectionAndDistanceAreTheX87s`: 1,000,000 vectors, through `nspw_math.Direction` and `Distance`.
+- `TheShortcutsEstimatesAreNearTheRegisters`: `X87Shortcut`'s estimates are within 2^-61 of `X87`'s registers, a
+  quarter of its margin, for 1,000,000 vectors and 1,000,000 arguments of `fcos`. It runs everywhere.
+- `TheShortcutGivesX87sDoubles`: `X87Shortcut`'s doubles are `X87`'s, for as many. It runs everywhere.
 - `DistanceIs122sWhereS6Of303Parted`: `Distance(3430, 5450)` is 1.22's 6439.518615550071 with the rule, and NSPW NET's
   ...072 without it.
 
