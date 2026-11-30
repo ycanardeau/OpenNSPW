@@ -9,8 +9,9 @@ That once changed a battle. In trace s6/303, a ship's distance to its formation 
 ship sat on the point, so the last bit decided which way it turned, and the battles parted at frame 331.
 
 In single-player, directions and distances (`nspw_math.Direction` and `Distance`) now compute what 1.22's x87 computes,
-bit for bit, on every platform. s6/303 follows 1.22 to its end, and so does every other trace recorded on Windows. The
-other sites, which multiply by a sine or a cosine, still round twice (What is left).
+bit for bit, on every platform. s6/303 follows 1.22 to its end, and so does every other trace recorded on Windows, but
+s1/103 and s1/8 as first recorded, which their recordings of 30 November replace (Tests). The other sites, which
+multiply by a sine or a cosine, still round twice (What is left).
 
 ## What 1.22 does
 
@@ -97,8 +98,9 @@ under control word `0x27F`, and compares every bit:
 - `DistanceIs122sWhereS6Of303Parted`: `Distance(3430, 5450)` is 1.22's 6439.518615550071 with the rule, and NSPW NET's
   ...072 without it.
 
-Elsewhere the native tests return without checking. Every trace of 1.22 was replayed with the rule: all follow to their
-end, s6/303 included.
+Elsewhere the native tests return without checking. Every trace of 1.22 was replayed with the rule: all 316 follow to
+their end, s6/303 included. s1/103 and s1/8 follow in their recordings of 30 November, which replace their first
+ones: those part as they did before the rule.
 
 ## What is left
 
@@ -137,7 +139,7 @@ On the port's side, these are its calls of `CosDegrees` and `SinDegrees` (182 in
 3. **The emulator's FPU.** Enzan's FPU keeps doubles (`Register64`) and computes `fsin`, `fcos` and `fpatan` with the
    port's `sin`, `cos` and `atan2`. It would keep `Extended` instead, for the 123 sites in the emulated code, without
    changing them one by one.
-4. **Verify**: every trace replayed (318 now, 8 to 10 hours a pass).
+4. **Verify**: every trace replayed (316 now, 8 to 10 hours a pass).
 
 No trace needs them so far: the replay compares doubles within a millionth ([Verification.md](Verification.md)), so a
 last bit shows only where a decision rests on it.

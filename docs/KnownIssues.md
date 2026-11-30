@@ -49,7 +49,7 @@ The bug dates from the port of `etc1.cpp`, not from the refactoring: a landing r
 
 **Fix**: in single-player, `nspw_math.Direction` and `Distance` compute what 1.22's x87 does (`BattleRules.DirectionsKeepX87Precision`): `X87` reproduces Intel's `fpatan` and `fcos` to 64 bits, from softfpu's reconstruction of their schedules, and rounds the multiplication or division that takes them once ([X87Emulation.md](X87Emulation.md)). Network games keep NSPW NET's doubles. The other sites, which multiply by a sine or a cosine, still round twice; no trace needs them so far.
 
-**Guards**: `X87Tests` compares `X87` with the x87's own instructions, run natively on Windows x64, bit for bit, on millions of arguments, and checks s6/303's distance. Every trace of 1.22 follows to its end, s6/303 included.
+**Guards**: `X87Tests` compares `X87` with the x87's own instructions, run natively on Windows x64, bit for bit, on millions of arguments, and checks s6/303's distance. Every trace of 1.22 follows to its end, s6/303 included, but the first recordings of s1/103 and s1/8, which their recordings of 30 November replace.
 
 **How it was found**: replaying the traces of 1.22. Running 1.22's instructions natively on s6/303's operands gave 1.22's value, and the doubles the port's.
 
