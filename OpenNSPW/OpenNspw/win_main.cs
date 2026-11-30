@@ -546,6 +546,9 @@ public unsafe partial class Nspw
 		DDBLTFX ddbltfx;
 		short ticks;
 
+		// Directions and distances as the battle's rules compute them, for this frame (nspw_math.KeepX87Precision).
+		using var precision = nspw_math.KeepX87Precision(Rules.DirectionsKeepX87Precision);
+
 		Now = timeGetTime();
 
 		Elapsed = Now - LastTime2;

@@ -20,6 +20,31 @@ namespace OpenNspw;
 
 public static class nspw_math
 {
+	// Whether Direction and Distance compute as 1.22's x87 does (X87), rather than as NSPW NET's doubles, on this thread:
+	// during the frames of a single-player game (Nspw.UpdateFrame, BattleRules.DirectionsKeepX87Precision). The reference
+	// (nspw_math.cpp) has only NSPW NET's.
+	[ThreadStatic]
+	private static bool _keepsX87Precision;
+
+	// Gives _keepsX87Precision back when disposed.
+	public readonly struct X87PrecisionScope(bool previous) : IDisposable
+	{
+		private readonly bool _previous = previous;
+
+		public void Dispose()
+		{
+			_keepsX87Precision = _previous;
+		}
+	}
+
+	// Sets whether Direction and Distance compute as 1.22's x87 does on this thread, until the scope is disposed.
+	public static X87PrecisionScope KeepX87Precision(bool keeps)
+	{
+		var scope = new X87PrecisionScope(_keepsX87Precision);
+		_keepsX87Precision = keeps;
+		return scope;
+	}
+
 	private static int hi_word(double x)
 	{
 		return (int)(BitConverter.DoubleToInt64Bits(x) >> 32);
@@ -896,7 +921,10 @@ public static class nspw_math
 	{
 		double drctn;
 
-		drctn = atan2(dy, dx) * all_head.RadiansToDegrees;
+		// 1.22 multiplies fpatan's result as it leaves it, to 64 bits.
+		drctn = _keepsX87Precision
+			? X87.Multiply(X87.Fpatan(dy, dx), all_head.RadiansToDegrees)
+			: atan2(dy, dx) * all_head.RadiansToDegrees;
 		if (drctn < 0)
 			drctn = 360 + drctn;
 		return drctn;
@@ -921,6 +949,9 @@ public static class nspw_math
 			drctn = drctn - 180;
 		if (drctn >= 90)
 			drctn = 90 - (drctn - 90);
-		return dx / CosDegrees(drctn);
+		// 1.22 divides by fcos's result as it leaves it, to 64 bits.
+		return _keepsX87Precision
+			? X87.Divide(dx, X87.Fcos(drctn * all_head.DegreesToRadians))
+			: dx / CosDegrees(drctn);
 	}
 }
