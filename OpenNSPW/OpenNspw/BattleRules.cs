@@ -163,6 +163,10 @@ public sealed record BattleRules(
 	// BUG(1.22): set_new_unit (0x41EE20) clears every field of the free slot it takes but for_form_spd (+0x4F0), so a new
 	// unit starts with the speed that a sunk unit's formation last asked of it. Kept as is for compatibility with 1.22.
 	bool NewUnitsClearFormationSpeed,
+	// Whether directions and distances (nspw_math.Direction and Distance) keep the x87's arc tangent and cosine to 64 bits,
+	// as 1.22's fpatan and fcos leave them in a register, so that only the next instruction rounds, rather than rounding
+	// them to doubles first, as NSPW NET's doubles do (X87, docs/X87Emulation.md).
+	bool DirectionsKeepX87Precision,
 	// The tick: whether it counts first, then the clouds and the detection, then the end, and cities run its unit loop.
 	bool TickOrderOf122,
 	// Effects: whether they draw from rand, as everything else, rather than from SharedRandom.
@@ -249,6 +253,7 @@ public sealed record BattleRules(
 		ApproachesOnDrawnTick: false,
 		FullCarriersRefusePlanes: true,
 		NewUnitsClearFormationSpeed: true,
+		DirectionsKeepX87Precision: false,
 		TickOrderOf122: false,
 		EffectsDrawFromRand: false,
 		DeckPlacesDrawFromRand: false,
@@ -321,6 +326,7 @@ public sealed record BattleRules(
 		ApproachesOnDrawnTick: true, // 0x401AB4, 0x417555
 		FullCarriersRefusePlanes: false, // 0x41F060
 		NewUnitsClearFormationSpeed: false, // 0x41EE20
+		DirectionsKeepX87Precision: true, // 0x417101, 0x417203, 0x417265
 		TickOrderOf122: true, // 0x401009 to 0x4010A3
 		EffectsDrawFromRand: true, // 0x419190
 		DeckPlacesDrawFromRand: true, // 0x402CA3

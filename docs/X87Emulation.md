@@ -1,36 +1,114 @@
-# Plan: the x87's 80-bit intermediates in single-player
+# The x87's 80-bit intermediates in single-player
 
-A single-player game follows 1.22 to the last bit in every trace recorded so far but one (s6/303).
-There, a ship's distance to its formation leader differs in its last bit
-(1.22 6439.518615550071, the port 6439.518615550072), which moves its path point by 2e-12; the ship sits on the point, so
-the last bit decides which way it turns, and the battles part.
+1.22 computes with the x87 FPU. Its sines, cosines and arc tangents stay in an 80-bit register, with a 64-bit mantissa,
+until the next instruction takes them. The port computes in doubles, which round them to 53 bits first. Rounding twice
+instead of once changes the last bit now and then.
 
-The cause is the x87 FPU. 1.22 computes `dx / cos(angle)` with `fcos` and `fdivp`: `fcos` leaves its result in an
-80-bit register, with a 64-bit mantissa, and the division takes it from there, rounding only its own result to 53 bits.
-The port computes in doubles: `cos` is rounded to 53 bits before the division. Rounding twice instead of once changes the
-last bit now and then. A correctly rounded `cos` alone does not help (tried: s6/303 is unchanged).
+That once changed a battle. In trace s6/303, a ship's distance to its formation leader differed in its last bit
+(1.22 6439.518615550071, the port 6439.518615550072, for `Distance(3430, 5450)`). That moved its path point by 2e-12. The
+ship sat on the point, so the last bit decided which way it turned, and the battles parted at frame 331.
+
+In single-player, directions and distances (`nspw_math.Direction` and `Distance`) now compute what 1.22's x87 computes,
+bit for bit, on every platform. s6/303 follows 1.22 to its end, and so does every other trace recorded on Windows, but
+s1/103 and s1/8 as first recorded, which their recordings of 30 November replace (Tests). The other sites, which
+multiply by a sine or a cosine, still round twice (What is left).
 
 ## What 1.22 does
 
 - **Precision control.** 1.22's C runtime sets it to 53 bits at startup (`_controlfp(_PC_53, _MCW_PC)`, called from
   `0x436083`, [Conversion.md](Conversion.md)), and the game's own code never loads a control word (no `fldcw` in
-  `0x401000` to `0x436000`). So `fadd`, `fsub`, `fmul` and `fdiv` round their results to 53 bits, as doubles do; only
-  their exponent range is wider, which the battle's values never reach. What is left to check on Windows is that nothing
-  changes it during the battle, such as DirectDraw (step 1).
-- **Transcendentals.** `fsin`, `fcos` and `fpatan` are not affected by precision control: they leave a 64-bit mantissa
-  (Intel documents an error of at most 1 unit in the last of those bits). That value is then rounded to 53 bits only
-  when it is stored to memory (`fst`/`fstp qword`), or when an arithmetic instruction takes it and rounds its own result.
+  `0x401000` to `0x436000`). The recorder read the control word on Windows at 46,229 breakpoints in battles, after
+  DirectDraw had started: it was `0x27F` (53 bits, round to nearest) at every one. So `fadd`, `fsub`, `fmul` and `fdiv`
+  round their results to 53 bits, as doubles do; only their exponent range is wider, which the battle's values never
+  reach.
+- **Transcendentals.** `fsin`, `fcos` and `fpatan` are not affected by precision control: they leave a 64-bit mantissa.
+  That value is then rounded to 53 bits only when it is stored to memory (`fst`/`fstp qword`), or when an arithmetic
+  instruction takes it and rounds its own result.
 - 1.22 has no `fsqrt`, `fptan` or `fsincos`.
 
 So the port differs only where 1.22 uses a sine, a cosine or an arc tangent before storing it.
 
-## The sites
+A correctly rounded cosine and arc tangent are not enough. Intel's `fpatan` and `fcos` are not correctly rounded to
+64 bits: on the computer that recorded the traces (an Intel Core i7-10750H), about 97.4% of `fpatan`'s results and 97.5%
+of `fcos`'s are, over a million arguments each. The others differ in the last of the 64 bits, near the halfway points
+between two 64-bit values, because the hardware computes with about 67 bits and then rounds. A model in double-double,
+correctly rounded, followed s6/303 past frame 331, and parted from it at frame 598.
+
+## Directions and distances
+
+`Direction(dx, dy)` and `Distance(dx, dy)` are 1.22's inline code, as in `set_frmtn_of_ships` (`0x417080`):
+
+1. `fpatan` (`0x417101`, `0x417203`), then `fmul` by 57.2957795131: the direction in degrees, rounded once, to 53 bits.
+2. 360 added if it is negative; for the distance, folded into 0 to 90 degrees and multiplied by 0.01745329251994.
+3. `fcos` (`0x417265`), then `fdivr` (`0x417267`): `dx` divided by the cosine, rounded once.
+
+With `BattleRules.DirectionsKeepX87Precision`, true for 1.22 and false for NSPW NET, `nspw_math` computes steps 1 and 3
+with `X87` (`OpenNSPW/OpenNspw/X87.cs`): `X87.Fpatan` and `X87.Fcos` give the 64-bit result as an `Extended` (a 64-bit
+mantissa, an exponent and a sign), and `X87.Multiply` and `X87.Divide` take it as `fmul` and `fdivr` do, with the exact
+product or quotient rounded once to a double; `X87Shortcut` gives the same doubles faster, and calls `X87` where it
+cannot tell (The shortcut, below). Network games keep NSPW NET's doubles (`nspw_math`, the C++ build's).
+
+The rule is read once a frame: `UpdateFrame` sets it for the frame on the game's thread (`nspw_math.KeepX87Precision`,
+a `[ThreadStatic]` flag), so that `nspw_math` keeps its signatures and its callers are unchanged.
+
+### The model of Intel's fpatan and fcos
+`X87` reproduces the hardware's own schedules, ported from softfpu (`src/x86/transcendental`, version 0.2.3, commit
+`bec381a`, MIT License, whose text is at the head of `X87.cs`). Its author reconstructed them from Intel's documents, a
+reading of the Pentium's constant ROM and measurements, and compared them with Intel processors over 13.9 billion
+executions.
+
+- **Numbers.** A `Dyadic` is a sign, an exponent and a 128-bit significand. Each product is cut to 67 bits, and each sum
+  rounded to 64, as the hardware's datapath does; a `Jammed` keeps a sticky bit for what was cut off. π/2 and π are the
+  x87's own, to 67 bits (`0x6_487ED511_0B4611A6` and `0xC_90FDAA22_168C234C` × 2^-66).
+- **`fcos`.** The argument is reduced by the stored π/2. Below 1/4 the cosine is a series in r², evaluated as two
+  chains, the even and the odd coefficients. From 1/4, it starts from a table of sines and cosines at midpoints, 1/16
+  apart below 1/2 and 1/8 apart above, and corrects them by short series in the distance to the midpoint.
+- **`fpatan`.** The ratio of the smaller to the larger coordinate goes either to a series directly, up to 3/64, or to a
+  table of `atan(k/32)`, with a series for `atan((n - bd) / (d + bn))`; then the octant is put back with π and π/2.
+- The result is rounded to 64 bits, to nearest, as the register gets it.
+
+It allocates nothing, and computes the same everywhere: it uses integers only.
+
+### The shortcut
+`X87` takes some 400 ns for a direction and 450 for a distance's division, against 20 and 5 for doubles, which made a
+battle's frame twice as long. `nspw_math` calls `X87Shortcut` (`OpenNSPW/OpenNspw/X87Shortcut.cs`) instead, which
+gives the same doubles in about 50 and 40 ns:
+
+1. It estimates the exact arc tangent or cosine as the sum of two doubles, to about 2^-62: from a table of `atan(k/16)`,
+   or of `sin(k/16)` and `cos(k/16)`, and short series, with the x87's π and π/2, as `fpatan` puts back the octant and
+   `fcos` reduces its argument. The register is within about 2^-63 of the exact value.
+2. It multiplies or divides by the estimate, still as two doubles: the exact product or quotient, to about 2^-62.
+3. If that lies farther than 2^-59 of it from every midpoint between two doubles, the register's product or quotient
+   rounds to the same double, and the shortcut returns it. Otherwise, in about 2% of the calls, it calls `X87`.
+
+The check costs a few operations; the estimate is the cost. The estimates use the four operations and
+`Math.FusedMultiplyAdd` only, which round correctly, so they too compute the same everywhere.
+
+### Tests
+`X87Tests` compares `X87` with the x87 itself. On Windows x64, which keeps the x87 usable, it runs `fpatan`, `fcos`,
+1.22's direction (`fpatan`, `fmul`) and its distance (`fcos`, `fdivp`) natively, through small thunks of machine code,
+under control word `0x27F`, and compares every bit:
+
+- `FpatanIsTheX87s`: edge cases, 500,000 vectors of the battle's range and 500,000 of any size.
+- `FcosIsTheX87s`: edge cases and 1,000,000 arguments of 0 to π/2.
+- `DirectionAndDistanceAreTheX87s`: 1,000,000 vectors, through `nspw_math.Direction` and `Distance`.
+- `TheShortcutsEstimatesAreNearTheRegisters`: `X87Shortcut`'s estimates are within 2^-61 of `X87`'s registers, a
+  quarter of its margin, for 1,000,000 vectors and 1,000,000 arguments of `fcos`. It runs everywhere.
+- `TheShortcutGivesX87sDoubles`: `X87Shortcut`'s doubles are `X87`'s, for as many. It runs everywhere.
+- `DistanceIs122sWhereS6Of303Parted`: `Distance(3430, 5450)` is 1.22's 6439.518615550071 with the rule, and NSPW NET's
+  ...072 without it.
+
+Elsewhere the native tests return without checking. Every trace of 1.22 was replayed with the rule: all 316 follow to
+their end, s6/303 included. s1/103 and s1/8 follow in their recordings of 30 November, which replace their first
+ones: those part as they did before the rule.
+
+## What is left
 
 1.22 has 366 transcendental instructions (162 `fcos`, 105 `fsin`, 99 `fpatan`). 123 are in the functions the emulator
 runs (57 translated subroutines: `cpu_strtgy`, `set_cpu_route`, `set_cpu_route2`, the scenarios), 243 in the functions
 the port runs natively. Of these 243, 232 use the result at 80 bits: 188 multiply by it (the `cos(a)*d` of every move),
 39 divide by it (the distance, `dx/cos(a)`), the others copy, exchange or compare it; 11 store it at once, and need
-nothing.
+nothing. `Direction` and `Distance` cover the divisions and the directions; the multiplications still round twice.
 
 | Function (1.22) | Port | Sites at 80 bits |
 | --- | --- | --- |
@@ -45,55 +123,29 @@ nothing.
 | `set_pos_of_dynmc` (`0x4149F0`), formations | `SetDynamicDestination` | 8 |
 | `0x418230` (detection) | `Detect` and its helpers | 8 |
 | `0x415430` (attackers' emergency moves) | `SetAttackerEmergencyDestination` | 6 |
-| `set_frmtn_of_ships` (`0x417080`) | `SetShipFormation` | 3 |
+| `set_frmtn_of_ships` (`0x417080`) | `SetShipFormation` | 3, done |
 | `set_pos_of_take_down` (`0x4172C0`) | `SetLandingDestination` | 3 (+2) |
 | `0x415E20`, `0x417EA0`, `cont_unit_effect` (`0x41AEB0`) | | 2 each |
 | the sound's position (`0x4320C0`) | `PlaySoundEffect` | 4, not part of the battle |
 
 On the port's side, these are its calls of `CosDegrees` and `SinDegrees` (182 in the battle files), `Direction` (34),
-`Distance` (35) and `atan2` (3). Most follow a few patterns: `pos + CosDegrees(a)*d`, `Distance(dx, dy)` (an `fpatan`,
-then an `fcos` and an `fdiv`), and `Direction(dx, dy)` (an `fpatan`, then a multiplication by 57.2957795131).
+`Distance` (35) and `atan2` (3). The full list, one site per line, is produced by a scan of the disassembly (`fsin`,
+`fcos` and `fpatan`, and the first instruction that uses each result).
 
-The full list, one site per line, is produced by a scan of the disassembly (`fsin`, `fcos` and `fpatan`, and the first
-instruction that uses each result).
+1. **`fsin`.** softfpu has its schedule too, in the same file as `fcos`: the same reduction, series and tables.
+2. **The moves**, `pos + CosDegrees(a)*d`: the cosine or sine as an `Extended`, and the multiplication by `d` rounded
+   once, as `X87.Multiply` does; for each site, 1.22's code shows which values stay in registers. `fire_now` alone has
+   85 sites.
+3. **The emulator's FPU.** Enzan's FPU keeps doubles (`Register64`) and computes `fsin`, `fcos` and `fpatan` with the
+   port's `sin`, `cos` and `atan2`. It would keep `Extended` instead, for the 123 sites in the emulated code, without
+   changing them one by one.
+4. **Verify**: every trace replayed (316 now, 8 to 10 hours a pass).
 
-## The work
-
-1. **Confirm the control word on Windows** (2 hours). The recorder reads the FPU's control word (`CONTEXT.FloatSave`)
-   at a breakpoint in the battle, and checks that it stays `0x27F` (53 bits, round to nearest) for the whole battle,
-   after DirectDraw has started.
-2. **An 80-bit number** (1 to 2 days). A value with a 64-bit mantissa (`Extended`), with the x87's rounding: to 64 bits
-   for the transcendentals' results, to 53 for `fadd`, `fsub`, `fmul` and `fdiv` under precision control 53, and to 53
-   on a store. Unit tests against the real x87, run natively through a small thunk of machine code on Windows x86.
-3. **The x87's `fsin`, `fcos` and `fpatan`** (2 to 3 days, the risky part). A model of what the hardware returns to 64
-   bits: the argument reduced with the x87's 66-bit π, a kernel in higher precision, rounded to 64 bits. Tested
-   against the real instructions on millions of arguments of the ranges the battle uses; where the model and the
-   hardware disagree (the hardware is not always correctly rounded), find the rule or keep a table.
-4. **The emulator's FPU** (1 to 2 days). Enzan's FPU keeps doubles (`Register64`); it keeps `Extended` instead, with the
-   rounding of step 2, for the 123 sites in the emulated code, without changing them one by one. Its tests, and every
-   trace, again.
-5. **The ported battle code** (4 to 6 days). For each of the 232 sites, the port's expression computes what stays in a
-   register as `Extended`, from 1.22's code: which values are kept in registers and which are stored. The patterns
-   above make most of it mechanical (`Distance`, `Direction`, `pos + cos*d`); `fire_now` alone has 85 sites. A battle
-   rule (`BattleRules`, single-player only): network games keep `nspw_math`, NSPW NET's C++ build, as now.
-6. **Verify** (2 to 3 days, mostly waiting). Every trace replayed (about 300 traces now, 8 to 10 hours a pass), s6/303 to
-   follow 1.22 to its end, nothing that followed to differ; then fresh batches until two in a row are clean.
-
-About 2 to 3 weeks in all, most of it steps 3 and 5. Step 3 decides whether the rest is worth it: if the model of the
-x87's transcendentals cannot match the hardware on the battle's arguments, the port can only come closer, not match.
+No trace needs them so far: the replay compares doubles within a millionth ([Verification.md](Verification.md)), so a
+last bit shows only where a decision rests on it.
 
 ## The processor
 `fsin`, `fcos` and `fpatan` are not correctly rounded, and Intel's and AMD's processors are known to differ in their last
 bits. So 1.22 itself can play differently on another processor, and the traces are 1.22's on the processor that recorded
-them. Step 3 can match one processor's results, the recorder's, either by a model in software, which runs anywhere, or by
-calling the x87's own instructions through a small native thunk, which matches the processor it runs on without a model
-but runs only on x86 and x64.
-
-## Cheaper ways
-- **Only `Distance` and `Direction`** (a few days): the patterns of the port's own helpers, where s6/303's difference is,
-  and through which most divisions by a cosine go. The port then comes closer to 1.22, without matching it everywhere.
-
-## Without it
-
-The difference shows only where a unit's decision rests on a last bit: in 1 trace of 316 so far. The battle then
-goes on as plausibly as 1.22's, but not as 1.22's.
+them, an Intel one. `X87` is Intel's schedule, in software, so the port plays the same on every platform, and as 1.22
+plays on an Intel processor.

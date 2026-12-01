@@ -85,5 +85,5 @@ The game starts in the trace's scenario and follows it as the test does: its see
 ## Not covered yet
 - Input beyond the orders: the keys but the speed keys, and what the player's clicks change outside the orders and the combat menu, if 1.22 has any (landings, with a unit selected); a trace that has some shows them as its first difference. Only traces recorded while playing have them.
 - What is drawn and heard: a trace compares the battle's state and rand's state only.
-- The x87's 80-bit intermediates ([X87Emulation.md](X87Emulation.md)): doubles are compared within a millionth, so a last-bit difference shows only once it changes a decision.
+- The x87's 80-bit intermediates outside directions and distances ([X87Emulation.md](X87Emulation.md)): doubles are compared within a millionth, so a last-bit difference shows only once it changes a decision.
 - The effects themselves, the clouds and the computer's own globals are not recorded; their random numbers are, through rand's state.
