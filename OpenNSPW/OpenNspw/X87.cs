@@ -487,6 +487,21 @@ internal static class X87
 		return value.Signed(negative ^ ((selected & 2) != 0));
 	}
 
+	// sin(x) for 2^-68 <= |x| < 2^63: sin|x| is S, C, -S or -C by quadrant, with the sign of x.
+	private static Jammed SineOf(Dyadic x)
+	{
+		var (quadrant, r) = Reduce(x.Magnitude);
+		var a = r.Magnitude;
+		var (value, negative) = ((quadrant & 1) == 0, a.Exponent >= -2) switch
+		{
+			(true, true) => (Near(a, false), r.IsNegative),
+			(false, true) => (Near(a, true), false),
+			(true, false) => (SplitSine(a), r.IsNegative),
+			(false, false) => (SplitCosine(a), false),
+		};
+		return value.Signed(negative ^ ((quadrant & 2) != 0) ^ x.IsNegative);
+	}
+
 	// fpatan (softfpu's arctangent.rs).
 
 	// The stored π in units of 2^-66, and its quarter multiples from the same integer.
@@ -668,6 +683,17 @@ internal static class X87
 		if (x == 0 || Math.Abs(x) < Math.ScaleB(1, -68))
 			return new Extended(1UL << 63, -63, false);
 		return Deliver(CosineOf(Dyadic.Of(x)));
+	}
+
+	// fsin(x) for a double below 2^63.
+	public static Extended Fsin(double x)
+	{
+		// x itself for 0, with its sign, and for an angle below 2^-68.
+		if (x == 0)
+			return new Extended(0, 0, double.IsNegative(x));
+		if (Math.Abs(x) < Math.ScaleB(1, -68))
+			return Deliver(Dyadic.Of(x));
+		return Deliver(SineOf(Dyadic.Of(x)));
 	}
 
 	// The instructions that take the register: fmul by a double, and fdivr of a double by it, rounded to 53 bits.

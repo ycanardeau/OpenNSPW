@@ -3,7 +3,7 @@ using Xunit;
 
 namespace OpenNspw.Tests;
 
-// The x87's own fpatan and fcos, run natively, on Windows x64, which keeps the x87 and sets its control word to 0x27F,
+// The x87's own fpatan, fcos and fsin, run natively, on Windows x64, which keeps the x87 and sets its control word to 0x27F,
 // as 1.22's runtime does: the instructions of 1.22's directions and distances (set_frmtn_of_ships: fpatan at 0x417203,
 // fcos at 0x417265).
 internal static unsafe class NativeX87
@@ -50,6 +50,20 @@ internal static unsafe class NativeX87
 			0x01,
 			0xD9,
 			0xFF,
+			0xDB,
+			0x3A,
+			0xC3
+		)
+		: null;
+
+	// fld qword [rcx]; fsin; fstp tbyte [rdx]
+	private static readonly delegate* unmanaged<double*, byte*, void> FsinCode = IsAvailable
+		? (delegate* unmanaged<double*, byte*, void>)Emit(
+			64,
+			0xDD,
+			0x01,
+			0xD9,
+			0xFE,
 			0xDB,
 			0x3A,
 			0xC3
@@ -119,6 +133,13 @@ internal static unsafe class NativeX87
 	{
 		var output = stackalloc byte[10];
 		FcosCode(&x, output);
+		return Register(output);
+	}
+
+	public static (ulong Mantissa, int Exponent, bool IsNegative) Fsin(double x)
+	{
+		var output = stackalloc byte[10];
+		FsinCode(&x, output);
 		return Register(output);
 	}
 
@@ -275,6 +296,77 @@ public class X87Tests
 		for (var i = 0; i < 1_000_000; i++)
 		{
 			var x = CosineArgument(random);
+			AssertRegister(X87.Fcos(x), NativeX87.Fcos(x), $"fcos({x:R})");
+		}
+	}
+
+	// The moves' angles, a heading in degrees times 0.01745329251994: anywhere from -2π to 4π, near the multiples of
+	// π/2 and of π/4, and some far beyond.
+	private static double MoveArgument(Random random)
+	{
+		return random.Next(5) switch
+		{
+			0 => (random.NextDouble() * 1080 - 360) * all_head.DegreesToRadians,
+			1 => random.Next(-8, 17) * 45 * all_head.DegreesToRadians,
+			2 => (random.Next(-4, 9) * 90 + (random.NextDouble() - 0.5) * 1e-3) * all_head.DegreesToRadians,
+			3 => (random.Next(-4, 9) * 90 + random.Next(-1000, 1001) * 0.001) * all_head.DegreesToRadians,
+			_ => (random.NextDouble() - 0.5) * 2e6,
+		};
+	}
+
+	[Fact]
+	public void FsinIsTheX87s()
+	{
+		if (!NativeX87.IsAvailable)
+			return;
+
+		foreach (
+			var x in new[]
+			{
+				0.0,
+				-0.0,
+				1e-30,
+				-1e-30,
+				Math.ScaleB(1, -68),
+				Math.PI / 4,
+				Math.PI / 2,
+				Math.PI,
+				-Math.PI,
+				2 * Math.PI,
+				90 * all_head.DegreesToRadians,
+				180 * all_head.DegreesToRadians,
+				270 * all_head.DegreesToRadians,
+				360 * all_head.DegreesToRadians,
+				0.25,
+				0.5,
+				1.0,
+			}
+		)
+			AssertRegister(X87.Fsin(x), NativeX87.Fsin(x), $"fsin({x:R})");
+		var random = new Random(5);
+		for (var i = 0; i < 1_000_000; i++)
+		{
+			var x = random.Next(2) == 0 ? MoveArgument(random) : CosineArgument(random);
+			AssertRegister(X87.Fsin(x), NativeX87.Fsin(x), $"fsin({x:R})");
+		}
+	}
+
+	// fcos beyond the distances' 0 to π/2, as the moves take it.
+	[Fact]
+	public void FcosOfTheMovesIsTheX87s()
+	{
+		if (!NativeX87.IsAvailable)
+			return;
+
+		foreach (var degrees in new[] { -360.0, -270, -180, -90, -45, 135, 180, 225, 270, 315, 360, 450, 720 })
+		{
+			var x = degrees * all_head.DegreesToRadians;
+			AssertRegister(X87.Fcos(x), NativeX87.Fcos(x), $"fcos({x:R})");
+		}
+		var random = new Random(6);
+		for (var i = 0; i < 1_000_000; i++)
+		{
+			var x = MoveArgument(random);
 			AssertRegister(X87.Fcos(x), NativeX87.Fcos(x), $"fcos({x:R})");
 		}
 	}
