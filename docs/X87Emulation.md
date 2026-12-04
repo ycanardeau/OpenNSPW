@@ -8,10 +8,11 @@ That once changed a battle. In trace s6/303, a ship's distance to its formation 
 (1.22 6439.518615550071, the port 6439.518615550072, for `Distance(3430, 5450)`). That moved its path point by 2e-12. The
 ship sat on the point, so the last bit decided which way it turned, and the battles parted at frame 331.
 
-In single-player, directions and distances (`nspw_math.Direction` and `Distance`) now compute what 1.22's x87 computes,
-bit for bit, on every platform. s6/303 follows 1.22 to its end, and so does every other trace recorded on Windows, but
-s1/103 and s1/8 as first recorded, which their recordings of 30 November replace (Tests). The other sites, which
-multiply by a sine or a cosine, still round twice (What is left).
+In single-player, every site of the functions the port runs natively now computes what 1.22's x87 computes, bit for
+bit, on every platform: the directions and distances (`nspw_math.Direction` and `Distance`), and the moves, which
+multiply by a sine or a cosine, or add one (The moves). s6/303 follows 1.22 to its end, and so does every other trace
+recorded on Windows, but s1/103 and s1/8 as first recorded, which their recordings of 30 November replace (Tests). The
+sites in the code the emulator runs still round twice (What is left).
 
 ## What 1.22 does
 
@@ -91,10 +92,16 @@ under control word `0x27F`, and compares every bit:
 
 - `FpatanIsTheX87s`: edge cases, 500,000 vectors of the battle's range and 500,000 of any size.
 - `FcosIsTheX87s`: edge cases and 1,000,000 arguments of 0 to π/2.
+- `FsinIsTheX87s` and `FcosOfTheMovesIsTheX87s`: edge cases (±0, 2^-68, the multiples of π/2 and of 45°) and 1,000,000
+  arguments each, from -2π to 4π, near the multiples of 45° and 90°, and up to ±10^6.
+- `MultiplyAndAddAreTheX87s`: `fsin` or `fcos` then `fmul` or `fadd` of a double, 1,000,000 of each, run natively, are
+  `X87.Multiply` and `X87.Add`.
 - `DirectionAndDistanceAreTheX87s`: 1,000,000 vectors, through `nspw_math.Direction` and `Distance`.
 - `TheShortcutsEstimatesAreNearTheRegisters`: `X87Shortcut`'s estimates are within 2^-61 of `X87`'s registers, a
-  quarter of its margin, for 1,000,000 vectors and 1,000,000 arguments of `fcos`. It runs everywhere.
-- `TheShortcutGivesX87sDoubles`: `X87Shortcut`'s doubles are `X87`'s, for as many. It runs everywhere.
+  quarter of its margin, for 1,000,000 vectors, 1,000,000 arguments of the distances' `fcos`, and 1,000,000 of the
+  moves' `fsin` and `fcos`. It runs everywhere.
+- `TheShortcutGivesX87sDoubles`: `X87Shortcut`'s doubles are `X87`'s, for as many, the moves' products and sums
+  included. It runs everywhere.
 - `DistanceIs122sWhereS6Of303Parted`: `Distance(3430, 5450)` is 1.22's 6439.518615550071 with the rule, and NSPW NET's
   ...072 without it.
 
@@ -102,44 +109,77 @@ Elsewhere the native tests return without checking. Every trace of 1.22 was repl
 their end, s6/303 included. s1/103 and s1/8 follow in their recordings of 30 November, which replace their first
 ones: those part as they did before the rule.
 
+## The moves
+
+1.22's other uses of a sine or a cosine are the moves: `pos + cos(a)*d`. `fsin` or `fcos` leaves its 64 bits in the
+register, the `fmul` that takes it rounds the product once, and the `fadd` of the position rounds again, as doubles do.
+Two sites add the register to the position directly (`0x415BFF`, `0x415C09`, a target's position one step ahead).
+
+- `X87.Fsin` is `fcos`'s schedule with the quadrant moved by one: the same reduction by the stored π/2, series and
+  table. Below 2^-68 it gives the argument itself.
+- `X87.Add` is `fadd` of a double to the register, rounded once.
+- `X87Shortcut.MultiplySineOrCosine` and `AddSineOrCosine` give the same doubles fast for any angle up to 2^6 radians:
+  the remainder after N times the x87's π/2, as two doubles, exactly, then the table of `sin(k/16)` and `cos(k/16)`, as
+  for the distances. A remainder below 2^-60, or a result too near a midpoint, goes to `X87`. A heading of exactly 90°,
+  180° or 270° leaves some 3e-13, because 1.22's `0.01745329251994` is not π/180; the exact remainder keeps those fast.
+- `nspw_math.SinDegreesTimes`, `CosDegreesTimes`, `SinDegreesPlus`, `CosDegreesPlus`, `DivideByCosDegrees` and
+  `ArcTangentDegrees` compute each one either way, by the same thread flag as `Direction` and `Distance`. The rule is
+  now `BattleRules.TranscendentalsKeepX87Precision`.
+- At the sites, `WorldVector.FromDirection(direction, length)` is a move whose cosine and sine the multiplication takes
+  from the register, `Angle.CosTimes` and `SinTimes` one component, and `WorldPosition.Ahead` the two additions.
+  `WorldVector.FromDirection(direction) * length` stays where 1.22 multiplies a copy it has stored, rounded.
+
+1.22 stores a copy, rounded, and multiplies it, at 6 sites in `fire_now` (`0x410F5B`, `0x41164B`, `0x413D37`, the cosine
+and the sine of each), and at one component of a step of 10 in the approaches. There it keeps the register for one
+product and takes the copy for the other (`fst` after `fsin` or `fcos`): in `set_pos_of_take_down` and the 4-point case
+of `cont_pos_of_take_down` it multiplies the cosine in the register and the sine's copy (`0x417489`, `0x41776E`), in the
+3-point case the sine in the register and the cosine's copy (`0x4177F1`). The port follows each.
+
+The port's own branches that 1.22 does not have keep NSPW NET's doubles: the diving attackers' steps of 13 and 300, the
+attackers sent off at 600 (`AttackersBreakFormation`), the anti-submarine destroyer's 35, `CheckCourseAhead` and
+`HuntSubmarine`.
+
+### Which sites
+
+1.22 has 366 transcendental instructions (162 `fcos`, 105 `fsin`, 99 `fpatan`). 123 are in the functions of
+`OpenNspw.Singleplayer`'s 57 translated subroutines (`cpu_strtgy`, `set_cpu_route`, `set_cpu_route2`, the scenarios),
+243 in the functions the port runs natively. Of these 243, 237 use the result at 80 bits; 6 store it at once.
+`set_cpu_route` and `set_cpu_route2` count among the emulated ones, but the battle calls the port's own,
+`PlanComputerRoute` and `SetCpuRoute2` (with `TakeDetour`), natively: their 38 sites are converted as well.
+
+| Function (1.22) | Port | Sites at 80 bits | |
+| --- | --- | --- | --- |
+| `fire_now` (`0x40FE10`), every weapon's aim | `FireWeapons` and the functions it calls (etc1.cs) | 85 (+6 stored) | done |
+| `cont_fire` (`0x418C30`), the fires' flight | `UpdateFires` and its functions (etc3.cs) | 24 | done |
+| `set_pos_of_emrgncy_SHIP` (`0x415F40`), evasions | `SetShipEmergencyDestination`, `EvadeShip`, `EvadeTorpedo`, `EvadePlane`, `HuntSubmarineAs122` | 20 | done |
+| `chara_cont` (`0x401000`), the moves | `UpdateBattle`, `MoveUnit`, `SteerUnit`, `UpdateParkedPlane` | 17 | done |
+| `cont_pos_of_take_down` (`0x417530`), approaches | `UpdateLanding` | 13 | done |
+| `draw_cmbt_area` (`0x40DB50`) and the effects' drawing (`0x40C7A0`, `0x40CDD0`), what the player sees | `DrawBattleArea`, `UpdateUpperEffects`, `UpdateLowerEffects` | 19 | done |
+| `set_pos_of_attack_FT` (`0x414F80`) | `SetFighterAttackDestination` | 10 | done |
+| `0x415A10` (attackers' attack) | `SetAttackerAttackDestination` | 9 | done |
+| `set_pos_of_dynmc` (`0x4149F0`), formations | `SetDynamicDestination` | 8 | done |
+| `0x418230` (detection) | `Detect` and `EyeOf` | 8 | done |
+| `0x415430` (attackers' emergency moves) | `SetAttackerEmergencyDestination` | 6 | done |
+| `set_frmtn_of_ships` (`0x417080`) | `SetShipFormation` | 3 | done |
+| `set_pos_of_take_down` (`0x4172C0`) | `SetLandingDestination` | 5 | done |
+| `0x415E20`, `0x417EA0`, `cont_unit_effect` (`0x41AEB0`) | | 2 each | done |
+| the sound's position (`0x4320C0`) | `PlaySoundEffect` (`EyeOf`) | 4 | done |
+| `set_cpu_route` (`0x42DA80`), `set_cpu_route2` (`0x42ED30`), run natively | `PlanComputerRoute`, `SetCpuRoute2`, `TakeDetour` | 19 each | done, natively |
+| `cpu_strtgy` (`0x404E30`), and the two above when it calls them | `OpenNspw.Singleplayer` (Sub404E30, Sub42DA80, Sub42ED30) | 85 (+38) | left |
+
+The list, one site per line, comes from a scan of the disassembly: each `fsin`, `fcos` and `fpatan`, followed through
+the register stack to the instruction that takes it.
+
+The cost, measured with `BattleBenchmarks` (`Tick` and `TickKeepingX87Precision`, the same 1,500 ticks of a battle):
+a single-player tick takes about 2.1 times what it takes with NSPW NET's doubles, up from 1.7 times when only the
+turns and the aim kept the x87's precision. Network games compute with doubles and are unchanged.
+
 ## What is left
 
-1.22 has 366 transcendental instructions (162 `fcos`, 105 `fsin`, 99 `fpatan`). 123 are in the functions the emulator
-runs (57 translated subroutines: `cpu_strtgy`, `set_cpu_route`, `set_cpu_route2`, the scenarios), 243 in the functions
-the port runs natively. Of these 243, 232 use the result at 80 bits: 188 multiply by it (the `cos(a)*d` of every move),
-39 divide by it (the distance, `dx/cos(a)`), the others copy, exchange or compare it; 11 store it at once, and need
-nothing. `Direction` and `Distance` cover the divisions and the directions; the multiplications still round twice.
-
-| Function (1.22) | Port | Sites at 80 bits |
-| --- | --- | --- |
-| `fire_now` (`0x40FE10`), every weapon's aim | `FireWeapons` and the functions it calls (etc1.cs) | 85 (+6 stored) |
-| `cont_fire` (`0x418C30`), the fires' flight | `UpdateFires` and its functions (etc3.cs) | 24 |
-| `set_pos_of_emrgncy_SHIP` (`0x415F40`), evasions | `SetShipEmergencyDestination`, `EvadeShip`, `EvadeTorpedo`, `EvadePlane`, `HuntSubmarineAs122` | 20 |
-| `chara_cont` (`0x401000`), the moves | `UpdateBattle`, `MoveUnit`, `SteerUnit`, `UpdateParkedPlane` | 17 |
-| `cont_pos_of_take_down` (`0x417530`), approaches | `UpdateLanding` | 10 (+3) |
-| `draw_cmbt_area` (`0x40DB50`) and the effects' drawing (`0x40C7A0`, `0x40CDD0`), what the player sees | `DrawBattleArea`, `UpdateUpperEffects`, `UpdateLowerEffects` | 19 |
-| `set_pos_of_attack_FT` (`0x414F80`) | `SetFighterAttackDestination` | 10 |
-| `0x415A10` (attackers' attack) | `SetAttackerAttackDestination` | 9 |
-| `set_pos_of_dynmc` (`0x4149F0`), formations | `SetDynamicDestination` | 8 |
-| `0x418230` (detection) | `Detect` and its helpers | 8 |
-| `0x415430` (attackers' emergency moves) | `SetAttackerEmergencyDestination` | 6 |
-| `set_frmtn_of_ships` (`0x417080`) | `SetShipFormation` | 3, done |
-| `set_pos_of_take_down` (`0x4172C0`) | `SetLandingDestination` | 3 (+2) |
-| `0x415E20`, `0x417EA0`, `cont_unit_effect` (`0x41AEB0`) | | 2 each |
-| the sound's position (`0x4320C0`) | `PlaySoundEffect` | 4, not part of the battle |
-
-On the port's side, these are its calls of `CosDegrees` and `SinDegrees` (182 in the battle files), `Direction` (34),
-`Distance` (35) and `atan2` (3). The full list, one site per line, is produced by a scan of the disassembly (`fsin`,
-`fcos` and `fpatan`, and the first instruction that uses each result).
-
-1. **`fsin`.** softfpu has its schedule too, in the same file as `fcos`: the same reduction, series and tables.
-2. **The moves**, `pos + CosDegrees(a)*d`: the cosine or sine as an `Extended`, and the multiplication by `d` rounded
-   once, as `X87.Multiply` does; for each site, 1.22's code shows which values stay in registers. `fire_now` alone has
-   85 sites.
-3. **The emulator's FPU.** Enzan's FPU keeps doubles (`Register64`) and computes `fsin`, `fcos` and `fpatan` with the
-   port's `sin`, `cos` and `atan2`. It would keep `Extended` instead, for the 123 sites in the emulated code, without
+1. **The emulator's FPU.** Enzan's FPU keeps doubles (`Register64`) and computes `fsin`, `fcos` and `fpatan` with the
+   port's `sin`, `cos` and `atan2`. It would keep `Extended` instead, for the sites in the emulated code, without
    changing them one by one.
-4. **Verify**: every trace replayed (316 now, 8 to 10 hours a pass).
+2. **Verify**: every trace replayed (316 now, 8 to 10 hours a pass).
 
 No trace needs them so far: the replay compares doubles within a millionth ([Verification.md](Verification.md)), so a
 last bit shows only where a decision rests on it.

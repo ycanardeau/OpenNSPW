@@ -327,7 +327,7 @@ public sealed record BattleRules(
 		ApproachesOnDrawnTick: true, // 0x401AB4, 0x417555
 		FullCarriersRefusePlanes: false, // 0x41F060
 		NewUnitsClearFormationSpeed: false, // 0x41EE20
-		TranscendentalsKeepX87Precision: true, // 0x417101, 0x417203, 0x417265
+		TranscendentalsKeepX87Precision: true, // 0x417101, 0x417203, 0x417265, 0x402ECD, 0x402EED
 		TickOrderOf122: true, // 0x401009 to 0x4010A3
 		EffectsDrawFromRand: true, // 0x419190
 		DeckPlacesDrawFromRand: true, // 0x402CA3
