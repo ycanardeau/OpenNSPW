@@ -26,6 +26,16 @@ public readonly struct WorldPosition(double x, double y)
 		return new WorldVector(to.X - from.X, to.Y - from.Y);
 	}
 
+	// The position one step of 1 ahead in a direction, `x+CosDegrees(direction)` and `y+SinDegrees(direction)`, as 1.22
+	// adds the registers fcos and fsin leave (nspw_math.CosDegreesPlus and SinDegreesPlus).
+	public WorldPosition Ahead(Angle direction)
+	{
+		return new WorldPosition(
+			nspw_math.CosDegreesPlus(direction.Degrees, X),
+			nspw_math.SinDegreesPlus(direction.Degrees, Y)
+		);
+	}
+
 	// The position truncated to whole pixels, as `(int)x` and `(int)y` do.
 	public PixelPoint ToPixelPoint()
 	{

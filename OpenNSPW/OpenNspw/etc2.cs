@@ -1326,7 +1326,7 @@ public unsafe partial class Nspw
 		var eye = unit.Position;
 		if (unit.Kind == UnitKind.Fighter)
 		{
-			eye += WorldVector.FromDirection(unit.Direction) * FT_EYE;
+			eye += WorldVector.FromDirection(unit.Direction, FT_EYE);
 		}
 
 		return eye;
