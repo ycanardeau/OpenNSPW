@@ -70,6 +70,52 @@ internal static unsafe class NativeX87
 		)
 		: null;
 
+	// fld qword [rcx+8] (x); fsin or fcos; fmul or fadd qword [rcx]; fstp qword [rdx]: a move's step and the position
+	// that takes the register itself.
+	private static delegate* unmanaged<double*, double*, void> Take(
+		int at,
+		byte function,
+		byte operation
+	)
+	{
+		return IsAvailable
+			? (delegate* unmanaged<double*, double*, void>)Emit(
+				at,
+				0xDD,
+				0x41,
+				0x08,
+				0xD9,
+				function,
+				0xDC,
+				operation,
+				0xDD,
+				0x1A,
+				0xC3
+			)
+			: null;
+	}
+
+	private static readonly delegate* unmanaged<double*, double*, void> SineTimesCode = Take(
+		80,
+		0xFE,
+		0x09
+	);
+	private static readonly delegate* unmanaged<double*, double*, void> CosineTimesCode = Take(
+		96,
+		0xFF,
+		0x09
+	);
+	private static readonly delegate* unmanaged<double*, double*, void> SinePlusCode = Take(
+		112,
+		0xFE,
+		0x01
+	);
+	private static readonly delegate* unmanaged<double*, double*, void> CosinePlusCode = Take(
+		128,
+		0xFF,
+		0x01
+	);
+
 	// fld qword [rcx+8] (dy); fld qword [rcx] (dx); fpatan; fmul qword [rcx+16]; fstp qword [rdx]
 	private static readonly delegate* unmanaged<double*, double*, void> DegreesCode = IsAvailable
 		? (delegate* unmanaged<double*, double*, void>)Emit(
@@ -141,6 +187,23 @@ internal static unsafe class NativeX87
 		var output = stackalloc byte[10];
 		FsinCode(&x, output);
 		return Register(output);
+	}
+
+	// fsin(x) or fcos(x) times a double, or plus one, rounded once.
+	public static double Times(double x, double factor, bool cosine)
+	{
+		var input = stackalloc double[2] { factor, x };
+		double result;
+		(cosine ? CosineTimesCode : SineTimesCode)(input, &result);
+		return result;
+	}
+
+	public static double Plus(double x, double addend, bool cosine)
+	{
+		var input = stackalloc double[2] { addend, x };
+		double result;
+		(cosine ? CosinePlusCode : SinePlusCode)(input, &result);
+		return result;
 	}
 
 	// nspw_math.Direction as 1.22 computes it.
@@ -308,8 +371,10 @@ public class X87Tests
 		{
 			0 => (random.NextDouble() * 1080 - 360) * all_head.DegreesToRadians,
 			1 => random.Next(-8, 17) * 45 * all_head.DegreesToRadians,
-			2 => (random.Next(-4, 9) * 90 + (random.NextDouble() - 0.5) * 1e-3) * all_head.DegreesToRadians,
-			3 => (random.Next(-4, 9) * 90 + random.Next(-1000, 1001) * 0.001) * all_head.DegreesToRadians,
+			2 => (random.Next(-4, 9) * 90 + (random.NextDouble() - 0.5) * 1e-3)
+				* all_head.DegreesToRadians,
+			3 => (random.Next(-4, 9) * 90 + random.Next(-1000, 1001) * 0.001)
+				* all_head.DegreesToRadians,
 			_ => (random.NextDouble() - 0.5) * 2e6,
 		};
 	}
@@ -358,7 +423,24 @@ public class X87Tests
 		if (!NativeX87.IsAvailable)
 			return;
 
-		foreach (var degrees in new[] { -360.0, -270, -180, -90, -45, 135, 180, 225, 270, 315, 360, 450, 720 })
+		foreach (
+			var degrees in new[]
+			{
+				-360.0,
+				-270,
+				-180,
+				-90,
+				-45,
+				135,
+				180,
+				225,
+				270,
+				315,
+				360,
+				450,
+				720,
+			}
+		)
 		{
 			var x = degrees * all_head.DegreesToRadians;
 			AssertRegister(X87.Fcos(x), NativeX87.Fcos(x), $"fcos({x:R})");
@@ -419,12 +501,41 @@ public class X87Tests
 		}
 	}
 
+	// A move's length or a position: whole and fractional, up to 20000, of either sign, and small.
+	private static double Operand(Random random)
+	{
+		var value = random.Next(4) switch
+		{
+			0 => random.Next(1, 600),
+			1 => random.Next(0, 20000) + random.NextDouble(),
+			2 => random.NextDouble() * 20,
+			_ => Math.ScaleB(1 + random.NextDouble(), random.Next(-20, 20)),
+		};
+		return random.Next(3) == 0 ? -value : value;
+	}
+
+	// The angles of the moves, as X87Shortcut takes them.
+	private static IEnumerable<double> MoveArguments(int count)
+	{
+		var random = new Random(7);
+		for (var i = 0; i < count; i++)
+		{
+			var x = MoveArgument(random);
+			if (Math.Abs(x) <= 64)
+				yield return x;
+		}
+	}
+
 	// The estimates are within 2^-61 of X87's registers, a quarter of X87Shortcut's margin.
 	[Fact]
 	public void TheShortcutsEstimatesAreNearTheRegisters()
 	{
 		foreach (var (dx, dy) in Vectors(500_000))
-			AssertNear(X87Shortcut.ArcTangent(dy, dx), X87.Fpatan(dy, dx), $"fpatan({dy:R}, {dx:R})");
+			AssertNear(
+				X87Shortcut.ArcTangent(dy, dx),
+				X87.Fpatan(dy, dx),
+				$"fpatan({dy:R}, {dx:R})"
+			);
 		var random = new Random(4);
 		for (var i = 0; i < 500_000; i++)
 		{
@@ -433,6 +544,32 @@ public class X87Tests
 		}
 		foreach (var x in CosineArguments(1_000_000))
 			AssertNear(X87Shortcut.Cosine(x), X87.Fcos(x), $"fcos({x:R})");
+		foreach (var x in MoveArguments(1_000_000))
+		{
+			if (X87Shortcut.SineOrCosineOf(x, true) is { } cosine)
+				AssertNear(cosine, X87.Fcos(x), $"fcos({x:R})");
+			if (X87Shortcut.SineOrCosineOf(x, false) is { } sine)
+				AssertNear(sine, X87.Fsin(x), $"fsin({x:R})");
+		}
+	}
+
+	// fmul and fadd of the register fsin or fcos leaves, as X87 computes them, are the x87's.
+	[Fact]
+	public void MultiplyAndAddAreTheX87s()
+	{
+		if (!NativeX87.IsAvailable)
+			return;
+
+		var random = new Random(8);
+		for (var i = 0; i < 1_000_000; i++)
+		{
+			var x = MoveArgument(random);
+			var operand = Operand(random);
+			var cosine = random.Next(2) == 0;
+			var register = cosine ? X87.Fcos(x) : X87.Fsin(x);
+			Assert.Equal(NativeX87.Times(x, operand, cosine), X87.Multiply(register, operand));
+			Assert.Equal(NativeX87.Plus(x, operand, cosine), X87.Add(register, operand));
+		}
 	}
 
 	// The shortcut's doubles are X87's.
@@ -446,5 +583,20 @@ public class X87Tests
 			);
 		foreach (var x in CosineArguments(1_000_000))
 			Assert.Equal(X87.Divide(5450, X87.Fcos(x)), X87Shortcut.DivideByCosine(5450, x));
+		var random = new Random(9);
+		foreach (var x in MoveArguments(1_000_000))
+		{
+			var operand = Operand(random);
+			var cosine = random.Next(2) == 0;
+			var register = cosine ? X87.Fcos(x) : X87.Fsin(x);
+			Assert.Equal(
+				X87.Multiply(register, operand),
+				X87Shortcut.MultiplySineOrCosine(x, operand, cosine)
+			);
+			Assert.Equal(
+				X87.Add(register, operand),
+				X87Shortcut.AddSineOrCosine(x, operand, cosine)
+			);
+		}
 	}
 }

@@ -736,6 +736,68 @@ internal static class X87
 		return value.IsNegative != factor < 0 ? -product : product;
 	}
 
+	// value + addend, rounded to a double: fadd with a double in memory.
+	public static double Add(Extended value, double addend)
+	{
+		if (value.Mantissa == 0)
+			return addend == 0
+				? (value.IsNegative && double.IsNegative(addend) ? -0.0 : 0.0)
+				: addend;
+		var (mantissa, exponent) = Decompose(addend);
+		if (mantissa == 0)
+		{
+			var alone = RoundToDouble(value.Mantissa, value.Exponent, false);
+			return value.IsNegative ? -alone : alone;
+		}
+
+		// The larger moved up by at most 62 bits, which keeps it in 128, and the smaller down by the rest, its bits shifted
+		// out kept as a sticky bit: they lie far below the 53 bits the result keeps.
+		var (large, largeExponent, largeNegative, small, smallExponent, smallNegative) =
+			value.Exponent >= exponent
+				? (
+					(UInt128)value.Mantissa,
+					value.Exponent,
+					value.IsNegative,
+					(UInt128)mantissa,
+					exponent,
+					addend < 0
+				)
+				: (
+					(UInt128)mantissa,
+					exponent,
+					addend < 0,
+					(UInt128)value.Mantissa,
+					value.Exponent,
+					value.IsNegative
+				);
+		var distance = largeExponent - smallExponent;
+		var up = Math.Min(distance, 62);
+		var down = distance - up;
+		large <<= up;
+		var sticky = false;
+		if (down > 0)
+		{
+			sticky = down >= 128 || (small & ((UInt128.One << down) - 1)) != UInt128.Zero;
+			small = down >= 128 ? UInt128.Zero : small >> down;
+		}
+
+		UInt128 sum;
+		bool negative;
+		if (largeNegative == smallNegative)
+			(sum, negative) = (large + small, largeNegative);
+		else if (sticky)
+			// The fraction shifted out is taken from one more unit, and stays below it.
+			(sum, negative) = (large - small - UInt128.One, largeNegative);
+		else if (large >= small)
+			(sum, negative) = (large - small, largeNegative);
+		else
+			(sum, negative) = (small - large, smallNegative);
+		if (sum == UInt128.Zero)
+			return 0.0;
+		var result = RoundToDouble(sum, largeExponent - up, sticky);
+		return negative ? -result : result;
+	}
+
 	// dividend / divisor, rounded to a double: fdivr of a double by the register, which is not 0.
 	public static double Divide(double dividend, Extended divisor)
 	{
