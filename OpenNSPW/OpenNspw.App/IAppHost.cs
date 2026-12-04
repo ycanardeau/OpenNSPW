@@ -38,6 +38,9 @@ internal interface IAppHost
 	// app's own: on Android, the system's text box (EditText) cuts, copies and pastes.
 	IClipboard? Clipboard { get; }
 
+	// The computer's Bluetooth, for multiplayer games, where the app can join over it and may use it; null otherwise.
+	IBluetoothRadio? Bluetooth { get; }
+
 	// Closes the app, from its main menu, where no game is being played.
 	void Quit(Game game);
 

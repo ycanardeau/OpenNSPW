@@ -60,6 +60,10 @@ internal sealed class NspwGame : Game
 
 	public TextRasterizer Text { get; } = new();
 
+	// Bluetooth for multiplayer games, on the host's radio (IAppHost.Bluetooth), where the app can join over it and may
+	// use it.
+	public AppBluetooth? Bluetooth { get; }
+
 	public SpriteBatch SpriteBatch { get; private set; } = default!;
 
 	public WideViewportAdapter ViewportAdapter { get; private set; } = default!;
@@ -99,6 +103,7 @@ internal sealed class NspwGame : Game
 			host.CreatePointer(Window, () => Touch.Options.SlopDp),
 			() => IsActive
 		);
+		Bluetooth = host.Bluetooth is { } radio ? new AppBluetooth(radio) : null;
 		Data = data;
 		Texts.Language = UISettings.LoadLanguage();
 		IsMouseVisible = !host.IsTouchScreen;
@@ -123,7 +128,8 @@ internal sealed class NspwGame : Game
 			Text,
 			singleplayer,
 			trace,
-			options: Options
+			options: Options,
+			bluetooth: singleplayer is null ? Bluetooth : null
 		);
 		_lastSession.Start();
 		return _lastSession;
@@ -225,6 +231,7 @@ internal sealed class NspwGame : Game
 
 		ViewportAdapter.Fit();
 		Pointer.Update();
+		Host.Bluetooth?.Update();
 		base.Update(gameTime);
 	}
 

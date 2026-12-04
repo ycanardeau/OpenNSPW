@@ -46,6 +46,9 @@ typedef struct
 	NSMapTable<IOBluetoothRFCOMMChannel *, NSNumber *> *_opening;
 	// SDP queries under way, by device address: the requests waiting for each, with the service they look for.
 	NSMutableDictionary<NSData *, NSMutableArray<NSArray *> *> *_queries;
+	// On macOS 26, the requests that ask for their channel again every second: the address, the service and the time
+	// to give up, by request.
+	NSMutableDictionary<NSNumber *, NSArray *> *_asking;
 	IOBluetoothSDPServiceRecord *_record;
 	IOBluetoothUserNotification *_notification;
 }
@@ -80,6 +83,7 @@ typedef struct
 		_channelIds = [NSMapTable mapTableWithKeyOptions:identity valueOptions:NSPointerFunctionsStrongMemory];
 		_opening = [NSMapTable mapTableWithKeyOptions:identity valueOptions:NSPointerFunctionsStrongMemory];
 		_queries = [NSMutableDictionary dictionary];
+		_asking = [NSMutableDictionary dictionary];
 		_thread = [[NSThread alloc] initWithTarget:self selector:@selector(runLoop) object:nil];
 		_thread.name = @"Otsuki Bluetooth";
 		[_thread start];
@@ -236,10 +240,79 @@ typedef struct
 	}
 }
 
+- (void)connectionComplete:(IOBluetoothDevice *)device status:(IOReturn)status
+{
+	OTSUKI_LOG(@"connection to %@ completed: 0x%08X", device.addressString, status);
+}
+
+// Stops asking for the request's channel, forgetting the channels asked for that haven't opened.
+- (void)stopAsking:(NSNumber *)request
+{
+	[_asking removeObjectForKey:request];
+	for (IOBluetoothRFCOMMChannel *channel in _opening.keyEnumerator.allObjects)
+	{
+		if ([[_opening objectForKey:channel] isEqual:request])
+			[_opening removeObjectForKey:channel];
+	}
+}
+
+// Asks for the request's channel once more, from the service record that IOBluetooth keeps, and again a second later,
+// until the channel opens or the time is up. On macOS 26, a channel asked for while IOBluetooth doesn't count the
+// device as connected only brings the link up. It counts it as connected after it has read the device's services
+// again, which it does when they have changed since it last read them, as when the host has just published its
+// service, and only a channel asked for after that opens. Where the services haven't changed, no channel opens.
+- (void)ask:(NSNumber *)request
+{
+	NSArray *entry = _asking[request];
+	if (entry == nil || _stopped)
+		return;
+
+	NSData *address = entry[0];
+	NSData *service = entry[1];
+	NSDate *giveUp = entry[2];
+	if (giveUp.timeIntervalSinceNow <= 0)
+	{
+		OTSUKI_LOG(@"gave up asking for the channel of request %@", request);
+		[self stopAsking:request];
+		_callbacks.opened(_context, request.longLongValue, 0, kIOReturnTimeout);
+		return;
+	}
+
+	IOBluetoothDevice *device = [IOBluetoothDevice deviceWithAddress:address.bytes];
+	// The channel of the service can change, and IOBluetooth reads the record again as it connects.
+	IOBluetoothSDPServiceRecord *record = [device getServiceRecordForUUID:[IOBluetoothSDPUUID uuidWithData:service]];
+	BluetoothRFCOMMChannelID channelId;
+	IOReturn status;
+	if (record != nil && [record getRFCOMMChannelID:&channelId] == kIOReturnSuccess)
+	{
+		IOBluetoothRFCOMMChannel *channel = nil;
+		status = [device openRFCOMMChannelAsync:&channel withChannelID:channelId delegate:self];
+		if (status == kIOReturnSuccess && channel != nil)
+			[_opening setObject:request forKey:channel];
+		OTSUKI_LOG(@"asked %@ for channel %u, connected %d: 0x%08X", device.addressString, (unsigned)channelId,
+		           device.isConnected, status);
+	}
+	else
+	{
+		// Without a record, the link is brought up so that IOBluetooth reads the device's services.
+		status = [device openConnection:self];
+		OTSUKI_LOG(@"%@ has no record of the service yet; connecting: 0x%08X", device.addressString, status);
+	}
+	[self performSelector:@selector(ask:) withObject:request afterDelay:1];
+}
+
 - (void)connectOnThread:(NSData *)address request:(NSNumber *)request service:(NSData *)service
 {
 	if (_stopped)
 		return;
+
+	if (@available(macOS 26, *))
+	{
+		// SDP queries never complete there.
+		_asking[request] = @[ address, service, [NSDate dateWithTimeIntervalSinceNow:15] ];
+		[self ask:request];
+		return;
+	}
 
 	NSMutableArray<NSArray *> *waiting = _queries[address];
 	if (waiting != nil)
@@ -326,6 +399,7 @@ typedef struct
 			[self closeOnThread:channel];
 		[self->_opening removeAllObjects];
 		[self->_queries removeAllObjects];
+		[self->_asking removeAllObjects];
 	}
 	         wait:YES];
 }
@@ -348,7 +422,15 @@ typedef struct
 	[_opening removeObjectForKey:channel];
 	OTSUKI_LOG(@"opened channel %u of %@: 0x%08X", (unsigned)[channel getChannelID], [[channel getDevice] addressString],
 	           error);
-	if (error != kIOReturnSuccess)
+	if (_asking[request] != nil)
+	{
+		// The next ask tries again.
+		if (error != kIOReturnSuccess)
+			return;
+
+		[self stopAsking:request];
+	}
+	else if (error != kIOReturnSuccess)
 	{
 		[channel setDelegate:nil];
 		_callbacks.opened(_context, request.longLongValue, 0, error);

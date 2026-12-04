@@ -18,6 +18,8 @@ internal sealed class DesktopHost : IAppHost
 
 	public float Density => 1;
 
+	public IBluetoothRadio? Bluetooth { get; } = DesktopBluetooth.Create();
+
 	public void ListenToText(GameWindow window, Action<char> typed)
 	{
 		window.TextInput += (_, e) => typed(e.Character);

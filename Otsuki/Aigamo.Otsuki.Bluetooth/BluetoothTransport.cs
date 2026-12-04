@@ -14,12 +14,15 @@ public static class BluetoothTransport
 	public static bool IsSupported => OperatingSystem.IsMacOS() || OperatingSystem.IsWindows();
 
 	/// <summary>
-	/// Whether channels to other devices can be opened on this version of the OS: not on macOS 26, where IOBluetooth
-	/// runs over CoreBluetooth, never completes SDP queries, and opens a channel only to a device that it counts as
-	/// connected, which a computer never is (docs/Bluetooth.md). Hosting still works there, with
-	/// <see cref="RunMainLoopUntil"/>.
+	/// Runs the main thread's run loop once, without waiting: on macOS 26, IOBluetooth delivers its callbacks there, so
+	/// an app whose main thread runs a loop of its own that doesn't turn the run loop, such as a game's, calls this on
+	/// its main thread every frame. Elsewhere, it does nothing.
 	/// </summary>
-	public static bool CanConnect => !OperatingSystem.IsMacOSVersionAtLeast(26);
+	public static void RunMainLoopOnce()
+	{
+		if (OperatingSystem.IsMacOS())
+			MacBluetoothConnector.RunMainLoop(TimeSpan.Zero);
+	}
 
 	/// <summary>
 	/// Runs the main thread's run loop until <paramref name="task"/> completes: on macOS 26, IOBluetooth delivers its
