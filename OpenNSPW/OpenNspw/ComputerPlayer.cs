@@ -152,11 +152,11 @@ public unsafe partial class Nspw
 				var to_pp = (unit.GetPathPoint(pp_indx) - unit.Position).NonZero();
 
 				// Not Direction: the angle is not brought into 0 to 360 before its cosine and sine are taken.
-				pp_drctn = atan2(to_pp.Y, to_pp.X) * RadiansToDegrees;
+				pp_drctn = ArcTangentDegrees(to_pp.Y, to_pp.X);
 
 				unit.SetPathPoint(
 					pp_indx,
-					unit.GetPathPoint(pp_indx) + WorldVector.FromDirection(pp_drctn) * (min_dstc)
+					unit.GetPathPoint(pp_indx) + WorldVector.FromDirection(pp_drctn, min_dstc)
 				);
 			}
 
@@ -182,7 +182,7 @@ public unsafe partial class Nspw
 
 					chk_dstc += add;
 
-					wrk = start + WorldVector.FromDirection(pp_drctn) * (chk_dstc);
+					wrk = start + WorldVector.FromDirection(pp_drctn, chk_dstc);
 
 					if (IsLandAt(wrk))
 						hit = 1;
@@ -215,7 +215,7 @@ public unsafe partial class Nspw
 
 							if (left == 0)
 							{
-								wrk = start + WorldVector.FromDirection(drctn1) * (chk_dstc);
+								wrk = start + WorldVector.FromDirection(drctn1, chk_dstc);
 								if (IsLandAt(wrk))
 									left = 1;
 
@@ -224,7 +224,7 @@ public unsafe partial class Nspw
 							}
 							if (right == 0)
 							{
-								wrk2 = start + WorldVector.FromDirection(drctn2) * (chk_dstc);
+								wrk2 = start + WorldVector.FromDirection(drctn2, chk_dstc);
 								if (IsLandAt(wrk2))
 									right = 1;
 

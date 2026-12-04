@@ -1532,14 +1532,14 @@ public unsafe partial class Renderer
 		{ // 視認
 			var bearing = (target - unit.Position).NonZero().Direction;
 
-			var tip = unit.Position + WorldVector.FromDirection(bearing) * 40;
+			var tip = unit.Position + WorldVector.FromDirection(bearing, 40);
 
 			var barb = bearing;
 			barb -= 10;
 			barb = barb.WrapNegative();
 			DrawLine4(
 				_game.WorldToScreen(tip),
-				_game.WorldToScreen(unit.Position + WorldVector.FromDirection(barb) * 20),
+				_game.WorldToScreen(unit.Position + WorldVector.FromDirection(barb, 20)),
 				CMBT_WIDTH - 1,
 				CMBT_HEIGHT - 1
 			);
@@ -1549,7 +1549,7 @@ public unsafe partial class Renderer
 			barb = barb.WrapNegative();
 			DrawLine4(
 				_game.WorldToScreen(tip),
-				_game.WorldToScreen(unit.Position + WorldVector.FromDirection(barb) * 20),
+				_game.WorldToScreen(unit.Position + WorldVector.FromDirection(barb, 20)),
 				CMBT_WIDTH - 1,
 				CMBT_HEIGHT - 1
 			);

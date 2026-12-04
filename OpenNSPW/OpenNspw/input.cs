@@ -321,7 +321,7 @@ public unsafe partial class Nspw
 		var step = checkedDistance / divisor;
 		if (step < 40)
 			step = 40;
-		unit.SetPathPoint(index, start + WorldVector.FromDirection(direction) * step);
+		unit.SetPathPoint(index, start + WorldVector.FromDirection(direction, step));
 
 		if (index >= 1)
 		{
@@ -445,11 +445,11 @@ public unsafe partial class Nspw
 
 				var toPoint = (unit.GetPathPoint(index) - unit.Position).NonZero();
 
-				var direction = atan2(toPoint.Y, toPoint.X) * RadiansToDegrees;
+				var direction = ArcTangentDegrees(toPoint.Y, toPoint.X);
 
 				unit.SetPathPoint(
 					index,
-					unit.GetPathPoint(index) + WorldVector.FromDirection(direction) * extraDistance
+					unit.GetPathPoint(index) + WorldVector.FromDirection(direction, extraDistance)
 				);
 			}
 
@@ -477,7 +477,7 @@ public unsafe partial class Nspw
 
 					checkedDistance += step;
 
-					var point = start + WorldVector.FromDirection(bearing) * checkedDistance;
+					var point = start + WorldVector.FromDirection(bearing, checkedDistance);
 
 					// 島に接触するか？
 					if (IsLandAt(point))
@@ -515,8 +515,7 @@ public unsafe partial class Nspw
 							{
 								// 左回り
 								var point =
-									start
-									+ WorldVector.FromDirection(leftBearing) * checkedDistance;
+									start + WorldVector.FromDirection(leftBearing, checkedDistance);
 								// 島に接触するか？
 								if (IsLandAt(point))
 									left = true; // 島に接触
@@ -530,7 +529,7 @@ public unsafe partial class Nspw
 								// 右回り
 								var point =
 									start
-									+ WorldVector.FromDirection(rightBearing) * checkedDistance;
+									+ WorldVector.FromDirection(rightBearing, checkedDistance);
 								// 島に接触するか？
 								if (IsLandAt(point))
 									right = true; // 島に接触
