@@ -1,3 +1,7 @@
+## 0.0.1-alpha.32 (2026-12-04)
+
+This was a version bump only, there were no code changes.
+
 ## 0.0.1-alpha.31 (2026-12-01)
 
 This was a version bump only, there were no code changes.
