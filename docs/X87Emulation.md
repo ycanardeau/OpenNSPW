@@ -42,7 +42,7 @@ correctly rounded, followed s6/303 past frame 331, and parted from it at frame 5
 2. 360 added if it is negative; for the distance, folded into 0 to 90 degrees and multiplied by 0.01745329251994.
 3. `fcos` (`0x417265`), then `fdivr` (`0x417267`): `dx` divided by the cosine, rounded once.
 
-With `BattleRules.DirectionsKeepX87Precision`, true for 1.22 and false for NSPW NET, `nspw_math` computes steps 1 and 3
+With `BattleRules.TranscendentalsKeepX87Precision`, true for 1.22 and false for NSPW NET, `nspw_math` computes steps 1 and 3
 with `X87` (`OpenNSPW/OpenNspw/X87.cs`): `X87.Fpatan` and `X87.Fcos` give the 64-bit result as an `Extended` (a 64-bit
 mantissa, an exponent and a sign), and `X87.Multiply` and `X87.Divide` take it as `fmul` and `fdivr` do, with the exact
 product or quotient rounded once to a double; `X87Shortcut` gives the same doubles faster, and calls `X87` where it

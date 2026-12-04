@@ -20,8 +20,9 @@ namespace OpenNspw;
 
 public static class nspw_math
 {
-	// Whether Direction and Distance compute as 1.22's x87 does (X87), rather than as NSPW NET's doubles, on this thread:
-	// during the frames of a single-player game (Nspw.UpdateFrame, BattleRules.DirectionsKeepX87Precision). The reference
+	// Whether the sines, cosines and arc tangents that 1.22's x87 keeps in a register are kept so (X87), rather than
+	// rounded to NSPW NET's doubles, on this thread:
+	// during the frames of a single-player game (Nspw.UpdateFrame, BattleRules.TranscendentalsKeepX87Precision). The reference
 	// (nspw_math.cpp) has only NSPW NET's.
 	[ThreadStatic]
 	private static bool _keepsX87Precision;
@@ -37,7 +38,8 @@ public static class nspw_math
 		}
 	}
 
-	// Sets whether Direction and Distance compute as 1.22's x87 does on this thread, until the scope is disposed.
+	// Sets whether the sines, cosines and arc tangents compute as 1.22's x87 does on this thread, until the scope is
+	// disposed.
 	public static X87PrecisionScope KeepX87Precision(bool keeps)
 	{
 		var scope = new X87PrecisionScope(_keepsX87Precision);
@@ -812,6 +814,38 @@ public static class nspw_math
 		return cos(degrees * all_head.DegreesToRadians);
 	}
 
+	// sin(degrees*a_PI)*factor and cos(degrees*a_PI)*factor, as the original computes them: in single-player as 1.22
+	// does, which multiplies fsin's or fcos's result as it leaves it, to 64 bits, and rounds only the product.
+	public static double SinDegreesTimes(double degrees, double factor)
+	{
+		return _keepsX87Precision
+			? X87Shortcut.MultiplySineOrCosine(degrees * all_head.DegreesToRadians, factor, false)
+			: SinDegrees(degrees) * factor;
+	}
+
+	public static double CosDegreesTimes(double degrees, double factor)
+	{
+		return _keepsX87Precision
+			? X87Shortcut.MultiplySineOrCosine(degrees * all_head.DegreesToRadians, factor, true)
+			: CosDegrees(degrees) * factor;
+	}
+
+	// addend+sin(degrees*a_PI) and addend+cos(degrees*a_PI), the same way: 1.22 adds fsin's or fcos's result as it
+	// leaves it.
+	public static double SinDegreesPlus(double degrees, double addend)
+	{
+		return _keepsX87Precision
+			? X87Shortcut.AddSineOrCosine(degrees * all_head.DegreesToRadians, addend, false)
+			: addend + SinDegrees(degrees);
+	}
+
+	public static double CosDegreesPlus(double degrees, double addend)
+	{
+		return _keepsX87Precision
+			? X87Shortcut.AddSineOrCosine(degrees * all_head.DegreesToRadians, addend, true)
+			: addend + CosDegrees(degrees);
+	}
+
 	public static double atan2(double y, double x)
 	{
 		const double tiny = 1.0e-300;
@@ -916,15 +950,21 @@ public static class nspw_math
 		}
 	}
 
+	// atan2(y, x)*(180/a_PI), the angle of (x, y) in degrees, from -180 to 180, as the original computes it: in
+	// single-player as 1.22 does, which multiplies fpatan's result as it leaves it, to 64 bits.
+	public static double ArcTangentDegrees(double y, double x)
+	{
+		return _keepsX87Precision
+			? X87Shortcut.MultiplyArcTangent(y, x, all_head.RadiansToDegrees)
+			: atan2(y, x) * all_head.RadiansToDegrees;
+	}
+
 	// The direction of the vector (dx, dy) in degrees, from 0 to 360, as the original computes it everywhere.
 	public static double Direction(double dx, double dy)
 	{
 		double drctn;
 
-		// 1.22 multiplies fpatan's result as it leaves it, to 64 bits.
-		drctn = _keepsX87Precision
-			? X87Shortcut.MultiplyArcTangent(dy, dx, all_head.RadiansToDegrees)
-			: atan2(dy, dx) * all_head.RadiansToDegrees;
+		drctn = ArcTangentDegrees(dy, dx);
 		if (drctn < 0)
 			drctn = 360 + drctn;
 		return drctn;

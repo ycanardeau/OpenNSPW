@@ -85,6 +85,18 @@ public readonly struct Angle(double degrees) : IEquatable<Angle>
 		return nspw_math.CosDegrees(Degrees);
 	}
 
+	// sin(drctn*a_PI)*factor and cos(drctn*a_PI)*factor, where 1.22 multiplies the register fsin or fcos leaves
+	// (nspw_math.SinDegreesTimes and CosDegreesTimes); Sin() * factor where it multiplies a stored copy.
+	public double SinTimes(double factor)
+	{
+		return nspw_math.SinDegreesTimes(Degrees, factor);
+	}
+
+	public double CosTimes(double factor)
+	{
+		return nspw_math.CosDegreesTimes(Degrees, factor);
+	}
+
 	// The angle plus a full turn if it is below 0: `if(drctn<0) drctn=360+drctn;`.
 	public Angle WrapNegative()
 	{
