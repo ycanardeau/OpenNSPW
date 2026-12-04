@@ -846,6 +846,14 @@ public static class nspw_math
 			: addend + CosDegrees(degrees);
 	}
 
+	// dividend/cos(degrees*a_PI), the same way: 1.22 divides by fcos's result as it leaves it.
+	public static double DivideByCosDegrees(double dividend, double degrees)
+	{
+		return _keepsX87Precision
+			? X87Shortcut.DivideByCosine(dividend, degrees * all_head.DegreesToRadians)
+			: dividend / CosDegrees(degrees);
+	}
+
 	public static double atan2(double y, double x)
 	{
 		const double tiny = 1.0e-300;
@@ -989,9 +997,6 @@ public static class nspw_math
 			drctn = drctn - 180;
 		if (drctn >= 90)
 			drctn = 90 - (drctn - 90);
-		// 1.22 divides by fcos's result as it leaves it, to 64 bits.
-		return _keepsX87Precision
-			? X87Shortcut.DivideByCosine(dx, drctn * all_head.DegreesToRadians)
-			: dx / CosDegrees(drctn);
+		return DivideByCosDegrees(dx, drctn);
 	}
 }

@@ -746,8 +746,8 @@ dbg[5]=rnd(100);
 					}
 
 					unit.Position += new WorldVector(
-						unit.Direction.Cos() * (unit.TakeOffRun / 20),
-						-unit.Direction.Sin() * (unit.TakeOffRun / 20)
+						unit.Direction.CosTimes(unit.TakeOffRun / 20),
+						-unit.Direction.SinTimes(unit.TakeOffRun / 20)
 					);
 				}
 
@@ -774,8 +774,8 @@ dbg[5]=rnd(100);
 				if (unit.PlaneState == UnitState.Parked)
 				{
 					unit.Position += new WorldVector(
-						unit.Direction.Cos() * 0.8,
-						-unit.Direction.Sin() * 0.8
+						unit.Direction.CosTimes(0.8),
+						-unit.Direction.SinTimes(0.8)
 					);
 				}
 			}
@@ -863,8 +863,8 @@ dbg[5]=rnd(100);
 				if (unit.PlaneState == UnitState.Parked)
 				{
 					unit.Position += new WorldVector(
-						unit.Direction.Cos() * unit.Speed,
-						-unit.Direction.Sin() * unit.Speed
+						unit.Direction.CosTimes(unit.Speed),
+						-unit.Direction.SinTimes(unit.Speed)
 					);
 				}
 			}
@@ -1226,7 +1226,7 @@ dbg[5]=rnd(100);
 									angle -= 180;
 								if (angle >= 90)
 									angle = 90 - (angle - 90);
-								var distance = (dx) / (CosDegrees(angle));
+								var distance = DivideByCosDegrees(dx, angle);
 
 								if (distance <= BB1_SIGHT)
 								{
@@ -1302,7 +1302,7 @@ dbg[5]=rnd(100);
 	private void CheckCourseAheadAs122(ref Unit unit, int m, ref int land, Angle bearing)
 	{
 		var replans = unit.Side == CpuSide && unit.GroupLeader == 0;
-		var ahead = unit.Position + WorldVector.FromDirection(unit.Direction) * 40;
+		var ahead = unit.Position + WorldVector.FromDirection(unit.Direction, 40);
 		if (!(unit.Kind == UnitKind.Submarine && unit.IsSubmerged))
 		{
 			for (var n = 1; n <= MaxUnitId; n++)
@@ -1337,7 +1337,7 @@ dbg[5]=rnd(100);
 		}
 
 		// ＰＰ方向に陸地があるか
-		ahead = unit.Position + WorldVector.FromDirection(bearing) * 80;
+		ahead = unit.Position + WorldVector.FromDirection(bearing, 80);
 		if (World.Contains(ahead))
 		{
 			var (column, row) = TileAt(ahead);
@@ -1626,12 +1626,12 @@ dbg[5]=rnd(100);
 			&& unit.Side == CpuSide
 			&& unit.GroupLeader == 0
 			&& (Tick % 500) == 0
-			&& IsLandAt(unit.Position + WorldVector.FromDirection(unit.Direction) * unit.Speed)
+			&& IsLandAt(unit.Position + WorldVector.FromDirection(unit.Direction, unit.Speed))
 		)
 			ReplanBlockedRoute(ref unit, m, null);
 
 		// 新座標を設定
-		unit.Position += WorldVector.FromDirection(unit.Direction) * unit.Speed;
+		unit.Position += WorldVector.FromDirection(unit.Direction, unit.Speed);
 
 		// 燃料消費
 		var interval = (int)unit.FuelInterval;
