@@ -69,37 +69,37 @@
             Decrement by 1.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fadd(Aigamo.Enzan.Register64,Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fadd(Aigamo.Enzan.FpuRegister,Aigamo.Enzan.FpuRegister)">
             <summary>
             Add.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fchs(Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fchs(Aigamo.Enzan.FpuRegister)">
             <summary>
             Change sign.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fcom(Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fcom(Aigamo.Enzan.FpuRegister)">
             <summary>
             Compare floating point values.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fcos(Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fcos(Aigamo.Enzan.FpuRegister)">
             <summary>
             Cosine.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fdiv(Aigamo.Enzan.Register64,Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fdiv(Aigamo.Enzan.FpuRegister,Aigamo.Enzan.FpuRegister)">
+            <summary>
+            Divide.
+            </summary>
+        </member>
+        <member name="M:Aigamo.Enzan.Cpu.Fdivr(Aigamo.Enzan.FpuRegister,Aigamo.Enzan.FpuRegister)">
             <summary>
             Reverse divide.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fdivr(Aigamo.Enzan.Register64,Aigamo.Enzan.Register64)">
-            <summary>
-            Reverse divide.
-            </summary>
-        </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fidiv(Aigamo.Enzan.Register64,Aigamo.Enzan.Register32)">
+        <member name="M:Aigamo.Enzan.Cpu.Fidiv(Aigamo.Enzan.FpuRegister,Aigamo.Enzan.Register32)">
             <summary>
             Divide.
             </summary>
@@ -109,12 +109,12 @@
             Load integer.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fimul(Aigamo.Enzan.Register64,Aigamo.Enzan.Register32)">
+        <member name="M:Aigamo.Enzan.Cpu.Fimul(Aigamo.Enzan.FpuRegister,Aigamo.Enzan.Register32)">
             <summary>
             Multiply.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fld(Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fld(Aigamo.Enzan.FpuRegister)">
             <summary>
             Load floating point value.
             </summary>
@@ -124,42 +124,42 @@
             Store x87 FPU status word.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fpatan(Aigamo.Enzan.Register64,Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fpatan(Aigamo.Enzan.FpuRegister,Aigamo.Enzan.FpuRegister)">
             <summary>
             Partial arctangent.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fmul(Aigamo.Enzan.Register64,Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fmul(Aigamo.Enzan.FpuRegister,Aigamo.Enzan.FpuRegister)">
             <summary>
             Multiply.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fmul(Aigamo.Enzan.Register64,Aigamo.Enzan.Register32)">
+        <member name="M:Aigamo.Enzan.Cpu.Fmul(Aigamo.Enzan.FpuRegister,Aigamo.Enzan.Register32)">
             <summary>
             Multiply.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fsin(Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fsin(Aigamo.Enzan.FpuRegister)">
             <summary>
             Sine.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fst(Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fst(Aigamo.Enzan.FpuRegister)">
             <summary>
-            Store floating point value.
+            Store floating point value: the register rounded to 53 bits.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fsub(Aigamo.Enzan.Register64,Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fsub(Aigamo.Enzan.FpuRegister,Aigamo.Enzan.FpuRegister)">
             <summary>
             Subtract.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fsubr(Aigamo.Enzan.Register64,Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fsubr(Aigamo.Enzan.FpuRegister,Aigamo.Enzan.FpuRegister)">
             <summary>
             Reverse subtract.
             </summary>
         </member>
-        <member name="M:Aigamo.Enzan.Cpu.Fxch(Aigamo.Enzan.Register64,Aigamo.Enzan.Register64)">
+        <member name="M:Aigamo.Enzan.Cpu.Fxch(Aigamo.Enzan.FpuRegister,Aigamo.Enzan.FpuRegister)">
             <summary>
             Exchange register contents.
             </summary>

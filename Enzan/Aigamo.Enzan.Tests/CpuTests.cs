@@ -2637,6 +2637,67 @@ public class CpuTests
 		cpu.Fpatan(Register64.FromDouble(5), Register64.FromDouble(3)).ToDouble().Should().Be(2);
 	}
 
+	// An arithmetic that tells which of its operations ran: a register that keeps 64 bits from fsin, fcos and fpatan,
+	// and 100, 200, 300 or 400 plus the operands' doubles from the operations that take it.
+	private sealed class MarkingArithmetic : IExtendedArithmetic
+	{
+		private static FpuRegister Keeping(double value) =>
+			new(Register64.FromDouble(value), 0x8000000000000001, -63);
+
+		public FpuRegister Sin(double x) => Keeping(x + 1);
+
+		public FpuRegister Cos(double x) => Keeping(x + 2);
+
+		public FpuRegister Atan2(double y, double x) => Keeping(y - x);
+
+		public double Multiply(FpuRegister left, FpuRegister right) =>
+			100 + left.ToDouble() * right.ToDouble();
+
+		public double Divide(FpuRegister dividend, FpuRegister divisor) =>
+			200 + dividend.ToDouble() / divisor.ToDouble();
+
+		public double Add(FpuRegister left, FpuRegister right) =>
+			300 + left.ToDouble() + right.ToDouble();
+
+		public int Compare(FpuRegister left, FpuRegister right) => -1;
+	}
+
+	[Fact]
+	public void ExtendedArithmeticTest()
+	{
+		var cpu = new Cpu(Array.Empty<byte>(), Register32.Empty);
+		cpu.Fpu.Extended = new MarkingArithmetic();
+		var two = (FpuRegister)Register64.FromDouble(2);
+
+		var sine = cpu.Fsin(Register64.FromDouble(1));
+		sine.IsExtended.Should().BeTrue();
+		cpu.Fst(sine).ToDouble().Should().Be(2);
+		cpu.Fchs(sine).Mantissa.Should().Be(sine.Mantissa);
+		cpu.Fchs(sine).ToDouble().Should().Be(-2);
+		cpu.Fcos(Register64.FromDouble(1)).IsExtended.Should().BeTrue();
+		cpu.Fpatan(Register64.FromDouble(5), Register64.FromDouble(3)).IsExtended.Should().BeTrue();
+
+		cpu.Fmul(sine, two).ToDouble().Should().Be(104);
+		cpu.Fmul(two, sine).ToDouble().Should().Be(104);
+		cpu.Fimul(sine, new Register32(3)).ToDouble().Should().Be(106);
+		cpu.Fdiv(sine, two).ToDouble().Should().Be(201);
+		cpu.Fdivr(two, sine).ToDouble().Should().Be(201);
+		cpu.Fidiv(sine, new Register32(2)).ToDouble().Should().Be(201);
+		cpu.Fadd(sine, two).ToDouble().Should().Be(304);
+		cpu.Fsub(sine, two).ToDouble().Should().Be(300);
+		cpu.Fsubr(two, sine).ToDouble().Should().Be(300);
+
+		// Doubles keep their own arithmetic.
+		cpu.Fmul(two, two).ToDouble().Should().Be(4);
+		cpu.Fadd(two, two).ToDouble().Should().Be(4);
+
+		cpu.Fpu.Stack.Push(sine);
+		cpu.Fcom(Register64.FromDouble(2));
+		cpu.Fpu.Status.C3.Should().BeFalse();
+		cpu.Fpu.Status.C2.Should().BeFalse();
+		cpu.Fpu.Status.C0.Should().BeTrue();
+	}
+
 	[Fact]
 	public void StosdTest()
 	{

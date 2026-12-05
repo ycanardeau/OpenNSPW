@@ -96,7 +96,7 @@ public class CpuBenchmarks
 
 	// loop: fild [eax] / fmul st, st(1) / fadd / fcom / fnstsw ax / test ah, 41h
 	[Benchmark(OperationsPerInvoke = OperationsPerInvoke)]
-	public Register64 Fpu()
+	public FpuRegister Fpu()
 	{
 		var cpu = _cpu;
 		var stack = cpu.Fpu.Stack;
