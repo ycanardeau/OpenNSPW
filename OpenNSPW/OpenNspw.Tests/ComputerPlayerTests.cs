@@ -129,9 +129,18 @@ public static class ComputerPlayerTests
 	}
 
 	// Runs cpu_strtgy and its rewrite from the same state, with the emulator's memory and rand() seed, and fails where
-	// they differ. Returns the state after cpu_strtgy.
-	private static StrategyState CompareStrategies(Nspw game, string label, uint seed)
+	// they differ, with the x87 that the game's frames have (BattleRules.TranscendentalsKeepX87Precision). Returns the state
+	// after cpu_strtgy.
+	private static StrategyState CompareStrategies(
+		Nspw game,
+		string label,
+		uint seed,
+		Action<Nspw>? rewrite = null
+	)
 	{
+		using var precision = nspw_math.KeepX87Precision(
+			game.Rules.TranscendentalsKeepX87Precision
+		);
 		var units = UnitBytes(game);
 		var maxUnitId = game.MaxUnitId;
 		var order = game.MoveOrders[0];
@@ -153,7 +162,7 @@ public static class ComputerPlayerTests
 		var emulated = CaptureStrategy(game);
 
 		Reset();
-		game.PlanComputerStrategy();
+		(rewrite ?? (g => g.PlanComputerStrategy()))(game);
 		var rewritten = CaptureStrategy(game);
 
 		Reset();
@@ -167,7 +176,7 @@ public static class ComputerPlayerTests
 
 	// For every ship but the ground facilities, at three points of a game, to its own destination and three random ones,
 	// and to random ones with a ground unit other than a base (kinds 13 to 17) moved to the destination or halfway: the units
-	// after the emulated route function, and after its rewrite.
+	// after the emulated route function, and after its rewrite, with the x87 that the game's frames have.
 	private static void CompareRoutes(
 		int scenario,
 		Action<Nspw, int> emulatedRoute,
@@ -176,6 +185,9 @@ public static class ComputerPlayerTests
 	{
 		using var run = new SingleplayerRun(scenario);
 		var game = run.Game;
+		using var precision = nspw_math.KeepX87Precision(
+			game.Rules.TranscendentalsKeepX87Precision
+		);
 		var random = new Random(scenario);
 		var cases = 0;
 		for (var point = 0; point < 3; point++)
@@ -900,10 +912,12 @@ public static class ComputerPlayerTests
 			return data;
 		}
 
-		// For each fleet, at a few points of the game, from a few rand() seeds: what cpu_strtgy changes.
-		[Theory]
-		[MemberData(nameof(StrategyScenarios))]
-		public void PlanComputerStrategyIsCpuStrtgy(int scenario)
+		// For each fleet, at a few points of the game, from a few rand() seeds: what cpu_strtgy changes, and what the rewrite
+		// does. Returns the cases and those with an order.
+		private static (int Cases, int Orders) CompareStrategiesOf(
+			int scenario,
+			Action<Nspw>? rewrite = null
+		)
 		{
 			using var run = new SingleplayerRun(scenario);
 			var game = run.Game;
@@ -921,7 +935,8 @@ public static class ComputerPlayerTests
 						var emulated = CompareStrategies(
 							game,
 							$"Scenario {scenario}, point {point}, fleet {f}, seed {seed}",
-							seed
+							seed,
+							rewrite
 						);
 						if (emulated.OrderedUnit != 0)
 						{
@@ -935,8 +950,33 @@ public static class ComputerPlayerTests
 				game.Renderer.FrameCount = frame;
 			}
 
+			return (cases, orders);
+		}
+
+		[Theory]
+		[MemberData(nameof(StrategyScenarios))]
+		public void PlanComputerStrategyIsCpuStrtgy(int scenario)
+		{
+			var (cases, orders) = CompareStrategiesOf(scenario);
 			_output.WriteLine($"{cases} cases, {orders} with an order");
 			Assert.True(orders > 0);
+		}
+
+		// The rewrite with NSPW NET's doubles is not cpu_strtgy as 1.22's x87 computes it: the comparisons see the last bits
+		// that the emulator keeps, in the fleets' paths.
+		[Fact]
+		public void DoublesAreNotCpuStrtgyAsTheX87Computes()
+		{
+			Assert.ThrowsAny<Exception>(() =>
+				CompareStrategiesOf(
+					101,
+					game =>
+					{
+						using var precision = nspw_math.KeepX87Precision(false);
+						game.PlanComputerStrategy();
+					}
+				)
+			);
 		}
 	}
 

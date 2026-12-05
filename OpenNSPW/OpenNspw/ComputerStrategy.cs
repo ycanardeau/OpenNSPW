@@ -35,8 +35,10 @@ public unsafe partial class Nspw
 			? 0
 			: (int)(long)value;
 
-	// The vector of length 1 at the angle a, in radians: cos(a) and sin(a), as 1.22's code moves a point.
-	private static WorldVector HeadingOf(double a) => new(cos(a), sin(a));
+	// The vector of the given length at the angle a, in radians: cos(a)*length and sin(a)*length, as 1.22's code moves a
+	// point, which multiplies fcos's and fsin's results as they leave them (nspw_math.CosTimes).
+	private static WorldVector HeadingOf(double a, double length) =>
+		new(CosTimes(a, length), SinTimes(a, length));
 
 	// 1.22 computes the distance as WorldVector.Length does, in the same steps.
 	private static double DistanceBetween(ref Unit to, ref Unit from)
@@ -387,14 +389,14 @@ public unsafe partial class Nspw
 	private void MoveOrderDestinationAtRandom()
 	{
 		var a = rand() % 360 * DegreesToRadians;
-		MoveOrders[0].Destination = MoveOrders[0].Destination + HeadingOf(a) * 300;
+		MoveOrders[0].Destination = MoveOrders[0].Destination + HeadingOf(a, 300);
 	}
 
 	// The order's destination, where the target will be: its position plus its heading times the distance.
 	private void LeadMoveOrderDestination(ref Unit target, double distance)
 	{
 		var a = target.Direction.Degrees * DegreesToRadians;
-		MoveOrders[0].Destination = MoveOrders[0].Destination + HeadingOf(a) * distance;
+		MoveOrders[0].Destination = MoveOrders[0].Destination + HeadingOf(a, distance);
 	}
 
 	// The fleet's next move: the point at the direction (in degrees) and distance from its flagship.
@@ -406,7 +408,7 @@ public unsafe partial class Nspw
 	)
 	{
 		var a = direction * DegreesToRadians;
-		fleet.SetPathPoint(0, flagship.Position + HeadingOf(a) * distance);
+		fleet.SetPathPoint(0, flagship.Position + HeadingOf(a, distance));
 	}
 
 	// Step 1: the scenario's events.
@@ -849,7 +851,7 @@ public unsafe partial class Nspw
 			{
 				ref var target = ref Units[fleet.Targets[1]];
 				var a = rand() % 360 * DegreesToRadians;
-				plane.SetPathPoint(0, target.Position + HeadingOf(a) * 500);
+				plane.SetPathPoint(0, target.Position + HeadingOf(a, 500));
 				continue;
 			}
 
@@ -862,14 +864,14 @@ public unsafe partial class Nspw
 				{
 					var lead = distance * 0.5;
 					var a = target.Direction.Degrees * DegreesToRadians;
-					plane.SetPathPoint(0, target.Position + HeadingOf(a) * (lead * target.Speed));
+					plane.SetPathPoint(0, target.Position + HeadingOf(a, lead * target.Speed));
 					plane.Target = t;
 				}
 			}
 			else
 			{
 				var a = rand() % 360 * DegreesToRadians;
-				plane.SetPathPoint(0, plane.Position + HeadingOf(a) * 500);
+				plane.SetPathPoint(0, plane.Position + HeadingOf(a, 500));
 			}
 		}
 	}
@@ -1023,7 +1025,7 @@ public unsafe partial class Nspw
 		}
 
 		var a = WithLowBits(drctn, Ftol(drctn) % 360) * DegreesToRadians;
-		plane.EmergencyDestination = plane.Position + HeadingOf(a) * 600;
+		plane.EmergencyDestination = plane.Position + HeadingOf(a, 600);
 		plane.EmergencyFlags[0] = plane.FormationNumber % 6 * 100 + 120;
 		plane.SetPathPoint(0, target.Position);
 		plane.EndPath(1);
@@ -1462,20 +1464,20 @@ public unsafe partial class Nspw
 				fleet.PathX[0] = fleet.AimX;
 				fleet.PathY[0] = fleet.AimY;
 				var a = rand() % 360 * DegreesToRadians;
-				fleet.PathX[0] = (rand() % 150 + 100) * cos(a) + fleet.PathX[0];
-				fleet.PathY[0] = (rand() % 150 + 100) * sin(a) + fleet.PathY[0];
+				fleet.PathX[0] = CosTimes(a, rand() % 150 + 100) + fleet.PathX[0];
+				fleet.PathY[0] = SinTimes(a, rand() % 150 + 100) + fleet.PathY[0];
 			}
 			else
 			{
 				fleet.Aim = flagship.Position;
 				var a = rand() % 360 * DegreesToRadians;
-				fleet.SetPathPoint(0, flagship.Position + HeadingOf(a) * 500);
+				fleet.SetPathPoint(0, flagship.Position + HeadingOf(a, 500));
 			}
 		}
 		else if (mode == 50)
 		{
 			var a = rand() % 360 * DegreesToRadians;
-			fleet.SetPathPoint(0, fleet.Second + HeadingOf(a) * 300);
+			fleet.SetPathPoint(0, fleet.Second + HeadingOf(a, 300));
 		}
 	}
 
@@ -1586,7 +1588,7 @@ public unsafe partial class Nspw
 	)
 	{
 		var a = direction * DegreesToRadians;
-		fleet.SetPathPoint(0, flagship.Position + HeadingOf(a) * 500);
+		fleet.SetPathPoint(0, flagship.Position + HeadingOf(a, 500));
 		return (facility.Position - fleet.GetPathPoint(0)).Length > 2150;
 	}
 
@@ -1654,7 +1656,7 @@ public unsafe partial class Nspw
 				continue;
 
 			var toPath = fleet.GetPathPoint(0) - flagship.Position;
-			var away = atan2(toPath.Y, toPath.X) * RadiansToDegrees - 360;
+			var away = ArcTangentDegrees(toPath.Y, toPath.X) - 360;
 			var once = rand() % 10 == 0 ? 1 : 0;
 			var k = once * (rand() % 130) + 45;
 			var cleared = false;
@@ -2125,7 +2127,7 @@ public unsafe partial class Nspw
 
 		MoveOrders[0].Unit = (short)leader;
 		var a = rand() % 360 * DegreesToRadians;
-		MoveOrders[0].Destination = flagship.Position + HeadingOf(a) * 200;
+		MoveOrders[0].Destination = flagship.Position + HeadingOf(a, 200);
 	}
 
 	// Step 12, scenario 304: a new American unit of the kind near the east edge of the map, from the point.
