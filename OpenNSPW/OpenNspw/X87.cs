@@ -26,6 +26,8 @@
 // COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+using System.Numerics;
+
 namespace OpenNspw;
 
 // A number of the x87's registers as 1.22 leaves it: a 64-bit mantissa with its leading bit set, so that the value is
@@ -696,7 +698,8 @@ internal static class X87
 		return Deliver(SineOf(Dyadic.Of(x)));
 	}
 
-	// The instructions that take the register: fmul by a double, and fdivr of a double by it, rounded to 53 bits.
+	// The instructions that take the register, which round their own result once, to 53 bits; the other operand is a
+	// double or another such register.
 
 	private static (ulong Mantissa, int Exponent) Decompose(double value)
 	{
@@ -706,7 +709,18 @@ internal static class X87
 		return exponent == 0 ? (mantissa, -1074) : (mantissa | (1UL << 52), exponent - 1075);
 	}
 
-	// value * 2^exponent rounded to 53 bits, ties to even, with the bits below value as a sticky bit.
+	// A double, exactly, as fld gives it to a register.
+	public static Extended Load(double value)
+	{
+		if (value == 0)
+			return new Extended(0, 0, double.IsNegative(value));
+		var (mantissa, exponent) = Decompose(value);
+		var shift = BitOperations.LeadingZeroCount(mantissa);
+		return new Extended(mantissa << shift, exponent - shift, value < 0);
+	}
+
+	// value * 2^exponent rounded to 53 bits, ties to even, with the bits below value as a sticky bit. The results 1.22
+	// rounds are far from a double's limits, which this does not handle.
 	private static double RoundToDouble(UInt128 value, int exponent, bool sticky)
 	{
 		var length = 128 - (int)UInt128.LeadingZeroCount(value);
@@ -722,95 +736,121 @@ internal static class X87
 		return Math.ScaleB((double)mantissa, exponent + shift);
 	}
 
-	// value * factor, rounded to a double: fmul with a double in memory.
-	public static double Multiply(Extended value, double factor)
+	// The register rounded to a double: fst.
+	public static double Round(Extended value)
 	{
-		if (value.Mantissa == 0 || factor == 0)
-			return value.IsNegative != double.IsNegative(factor) ? -0.0 : 0.0;
-		var (mantissa, exponent) = Decompose(factor);
-		var product = RoundToDouble(
-			(UInt128)value.Mantissa * mantissa,
-			value.Exponent + exponent,
-			false
-		);
-		return value.IsNegative != factor < 0 ? -product : product;
+		var rounded = RoundToDouble(value.Mantissa, value.Exponent, false);
+		return value.IsNegative ? -rounded : rounded;
 	}
 
-	// value + addend, rounded to a double: fadd with a double in memory.
-	public static double Add(Extended value, double addend)
+	// value * factor: fmul.
+	public static double Multiply(Extended value, Extended factor)
 	{
+		var negative = value.IsNegative != factor.IsNegative;
+		if (value.Mantissa == 0 || factor.Mantissa == 0)
+			return negative ? -0.0 : 0.0;
+		var product = RoundToDouble(
+			(UInt128)value.Mantissa * factor.Mantissa,
+			value.Exponent + factor.Exponent,
+			false
+		);
+		return negative ? -product : product;
+	}
+
+	// value * factor: fmul with a double in memory.
+	public static double Multiply(Extended value, double factor)
+	{
+		return Multiply(value, Load(factor));
+	}
+
+	// value + addend: fadd.
+	public static double Add(Extended value, Extended addend)
+	{
+		if (value.Mantissa == 0 && addend.Mantissa == 0)
+			return value.IsNegative && addend.IsNegative ? -0.0 : 0.0;
+		if (addend.Mantissa == 0)
+			return Round(value);
 		if (value.Mantissa == 0)
-			return addend == 0
-				? (value.IsNegative && double.IsNegative(addend) ? -0.0 : 0.0)
-				: addend;
-		var (mantissa, exponent) = Decompose(addend);
-		if (mantissa == 0)
-		{
-			var alone = RoundToDouble(value.Mantissa, value.Exponent, false);
-			return value.IsNegative ? -alone : alone;
-		}
+			return Round(addend);
 
 		// The larger moved up by at most 62 bits, which keeps it in 128, and the smaller down by the rest, its bits shifted
 		// out kept as a sticky bit: they lie far below the 53 bits the result keeps.
-		var (large, largeExponent, largeNegative, small, smallExponent, smallNegative) =
-			value.Exponent >= exponent
-				? (
-					(UInt128)value.Mantissa,
-					value.Exponent,
-					value.IsNegative,
-					(UInt128)mantissa,
-					exponent,
-					addend < 0
-				)
-				: (
-					(UInt128)mantissa,
-					exponent,
-					addend < 0,
-					(UInt128)value.Mantissa,
-					value.Exponent,
-					value.IsNegative
-				);
-		var distance = largeExponent - smallExponent;
+		var (large, small) = value.Exponent >= addend.Exponent ? (value, addend) : (addend, value);
+		var distance = large.Exponent - small.Exponent;
 		var up = Math.Min(distance, 62);
 		var down = distance - up;
-		large <<= up;
+		var largeBits = (UInt128)large.Mantissa << up;
+		var smallBits = (UInt128)small.Mantissa;
 		var sticky = false;
 		if (down > 0)
 		{
-			sticky = down >= 128 || (small & ((UInt128.One << down) - 1)) != UInt128.Zero;
-			small = down >= 128 ? UInt128.Zero : small >> down;
+			sticky = down >= 128 || (smallBits & ((UInt128.One << down) - 1)) != UInt128.Zero;
+			smallBits = down >= 128 ? UInt128.Zero : smallBits >> down;
 		}
 
 		UInt128 sum;
 		bool negative;
-		if (largeNegative == smallNegative)
-			(sum, negative) = (large + small, largeNegative);
+		if (large.IsNegative == small.IsNegative)
+			(sum, negative) = (largeBits + smallBits, large.IsNegative);
 		else if (sticky)
 			// The fraction shifted out is taken from one more unit, and stays below it.
-			(sum, negative) = (large - small - UInt128.One, largeNegative);
-		else if (large >= small)
-			(sum, negative) = (large - small, largeNegative);
+			(sum, negative) = (largeBits - smallBits - UInt128.One, large.IsNegative);
+		else if (largeBits >= smallBits)
+			(sum, negative) = (largeBits - smallBits, large.IsNegative);
 		else
-			(sum, negative) = (small - large, smallNegative);
+			(sum, negative) = (smallBits - largeBits, small.IsNegative);
 		if (sum == UInt128.Zero)
 			return 0.0;
-		var result = RoundToDouble(sum, largeExponent - up, sticky);
+		var result = RoundToDouble(sum, large.Exponent - up, sticky);
 		return negative ? -result : result;
 	}
 
-	// dividend / divisor, rounded to a double: fdivr of a double by the register, which is not 0.
-	public static double Divide(double dividend, Extended divisor)
+	// value + addend: fadd with a double in memory.
+	public static double Add(Extended value, double addend)
 	{
-		if (dividend == 0)
-			return dividend;
-		var (mantissa, exponent) = Decompose(dividend);
-		const int Shift = 74;
-		var (quotient, remainder) = UInt128.DivRem((UInt128)mantissa << Shift, divisor.Mantissa);
+		return Add(value, Load(addend));
+	}
+
+	// dividend / divisor: fdiv and fdivr; the divisor is not 0.
+	public static double Divide(Extended dividend, Extended divisor)
+	{
+		var negative = dividend.IsNegative != divisor.IsNegative;
+		if (dividend.Mantissa == 0)
+			return negative ? -0.0 : 0.0;
+		// Both mantissas have their leading bit set, so that the quotient keeps at least 63 bits, and the remainder is a
+		// sticky bit.
+		const int Shift = 63;
+		var (quotient, remainder) = UInt128.DivRem(
+			(UInt128)dividend.Mantissa << Shift,
+			divisor.Mantissa
+		);
 		var result = RoundToDouble(
 			quotient,
-			exponent - Shift - divisor.Exponent,
+			dividend.Exponent - Shift - divisor.Exponent,
 			remainder != UInt128.Zero
 		);
-		return dividend < 0 != divisor.IsNegative ? -result : result;
+		return negative ? -result : result;
+	}
+
+	// dividend / divisor: fdivr of a double by the register.
+	public static double Divide(double dividend, Extended divisor)
+	{
+		return Divide(Load(dividend), divisor);
+	}
+
+	// -1, 0 or 1 as left is below, equal to or above right: fcom.
+	public static int Compare(Extended left, Extended right)
+	{
+		if (left.Mantissa == 0 && right.Mantissa == 0)
+			return 0;
+		if (left.Mantissa == 0)
+			return right.IsNegative ? 1 : -1;
+		if (right.Mantissa == 0 || left.IsNegative != right.IsNegative)
+			return left.IsNegative ? -1 : 1;
+		var magnitude =
+			left.Exponent != right.Exponent
+				? left.Exponent.CompareTo(right.Exponent)
+				: left.Mantissa.CompareTo(right.Mantissa);
+		return left.IsNegative ? -magnitude : magnitude;
 	}
 }

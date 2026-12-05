@@ -155,6 +155,88 @@ internal static unsafe class NativeX87
 		)
 		: null;
 
+	// fld qword [rcx] (x); fsin; fld qword [rcx+8] (y); fcos; fmulp, faddp or fdivp st1, st0; fstp qword [rdx]: two
+	// registers that keep 64 bits, as the emulator's arithmetic takes them.
+	private static delegate* unmanaged<double*, double*, void> Pair(int at, byte operation)
+	{
+		return IsAvailable
+			? (delegate* unmanaged<double*, double*, void>)Emit(
+				at,
+				0xDD,
+				0x01,
+				0xD9,
+				0xFE,
+				0xDD,
+				0x41,
+				0x08,
+				0xD9,
+				0xFF,
+				0xDE,
+				operation,
+				0xDD,
+				0x1A,
+				0xC3
+			)
+			: null;
+	}
+
+	private static readonly delegate* unmanaged<double*, double*, void> SineTimesCosineCode = Pair(
+		160,
+		0xC9
+	);
+	private static readonly delegate* unmanaged<double*, double*, void> SinePlusCosineCode = Pair(
+		176,
+		0xC1
+	);
+	private static readonly delegate* unmanaged<double*, double*, void> SineOverCosineCode = Pair(
+		192,
+		0xF9
+	);
+
+	// fld qword [rcx] (x); fsin; fdiv qword [rcx+8]; fstp qword [rdx]
+	private static readonly delegate* unmanaged<double*, double*, void> SineOverCode = IsAvailable
+		? (delegate* unmanaged<double*, double*, void>)Emit(
+			208,
+			0xDD,
+			0x01,
+			0xD9,
+			0xFE,
+			0xDC,
+			0x71,
+			0x08,
+			0xDD,
+			0x1A,
+			0xC3
+		)
+		: null;
+
+	// fld qword [rcx+8] (y); fld qword [rcx] (x); fsin; fcom st1; fnstsw ax; fstp st0; fstp st0; mov [rdx], ax
+	private static readonly delegate* unmanaged<double*, ushort*, void> CompareSineCode =
+		IsAvailable
+			? (delegate* unmanaged<double*, ushort*, void>)Emit(
+				224,
+				0xDD,
+				0x41,
+				0x08,
+				0xDD,
+				0x01,
+				0xD9,
+				0xFE,
+				0xD8,
+				0xD1,
+				0xDF,
+				0xE0,
+				0xDD,
+				0xD8,
+				0xDD,
+				0xD8,
+				0x66,
+				0x89,
+				0x02,
+				0xC3
+			)
+			: null;
+
 	// The register as X87 gives it: 0 with a mantissa and an exponent of 0.
 	private static (ulong Mantissa, int Exponent, bool IsNegative) Register(byte* tenBytes)
 	{
@@ -204,6 +286,41 @@ internal static unsafe class NativeX87
 		double result;
 		(cosine ? CosinePlusCode : SinePlusCode)(input, &result);
 		return result;
+	}
+
+	// fsin(x) times, plus or over fcos(y), each kept to 64 bits, rounded once.
+	public static double SineCosine(double x, double y, char operation)
+	{
+		var input = stackalloc double[2] { x, y };
+		double result;
+		var code = operation switch
+		{
+			'*' => SineTimesCosineCode,
+			'+' => SinePlusCosineCode,
+			_ => SineOverCosineCode,
+		};
+		code(input, &result);
+		return result;
+	}
+
+	// fsin(x) over a double, rounded once.
+	public static double SineOver(double x, double divisor)
+	{
+		var input = stackalloc double[2] { x, divisor };
+		double result;
+		SineOverCode(input, &result);
+		return result;
+	}
+
+	// fcom of fsin(x) with a double: -1, 0 or 1 as the register is below, equal to or above it.
+	public static int CompareSine(double x, double other)
+	{
+		var input = stackalloc double[2] { x, other };
+		ushort status;
+		CompareSineCode(input, &status);
+		return (status & 0x4000) != 0 ? 0
+			: (status & 0x0100) != 0 ? -1
+			: 1;
 	}
 
 	// nspw_math.Direction as 1.22 computes it.
@@ -569,6 +686,41 @@ public class X87Tests
 			var register = cosine ? X87.Fcos(x) : X87.Fsin(x);
 			Assert.Equal(NativeX87.Times(x, operand, cosine), X87.Multiply(register, operand));
 			Assert.Equal(NativeX87.Plus(x, operand, cosine), X87.Add(register, operand));
+		}
+	}
+
+	// The emulator's arithmetic (X87Arithmetic): two registers that keep 64 bits multiplied, added or divided, one
+	// divided by a double, and compared with one, are the x87's.
+	[Fact]
+	public void TheEmulatorsArithmeticIsTheX87s()
+	{
+		if (!NativeX87.IsAvailable)
+			return;
+
+		var random = new Random(10);
+		for (var i = 0; i < 1_000_000; i++)
+		{
+			var (x, y) = (MoveArgument(random), MoveArgument(random));
+			var (sine, cosine) = (X87.Fsin(x), X87.Fcos(y));
+			Assert.Equal(NativeX87.SineCosine(x, y, '*'), X87.Multiply(sine, cosine));
+			Assert.Equal(NativeX87.SineCosine(x, y, '+'), X87.Add(sine, cosine));
+			if (cosine.Mantissa != 0)
+				Assert.Equal(NativeX87.SineCosine(x, y, '/'), X87.Divide(sine, cosine));
+			var divisor = Operand(random);
+			if (divisor != 0)
+				Assert.Equal(NativeX87.SineOver(x, divisor), X87.Divide(sine, X87.Load(divisor)));
+			// The register against its own rounding and the doubles next to it.
+			var rounded = X87.Round(sine);
+			foreach (
+				var other in new[]
+				{
+					rounded,
+					Math.BitDecrement(rounded),
+					Math.BitIncrement(rounded),
+					divisor,
+				}
+			)
+				Assert.Equal(NativeX87.CompareSine(x, other), X87.Compare(sine, X87.Load(other)));
 		}
 	}
 

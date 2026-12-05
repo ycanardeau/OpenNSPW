@@ -136,7 +136,13 @@ public sealed class Emulator
 			Functions.Ftol,
 			() =>
 			{
-				var number = Cpu.Fpu.Stack.Pop().ToDouble();
+				var register = Cpu.Fpu.Stack.Pop();
+				// 1.22 converts only results that an instruction has rounded to 53 bits.
+				if (register.IsExtended)
+					throw new NotSupportedException(
+						"__ftol of a register that keeps 64 bits is not emulated."
+					);
+				var number = register.ToDouble();
 				var value =
 					double.IsNaN(number)
 					|| number >= 9223372036854775808.0

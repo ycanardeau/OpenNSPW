@@ -27,6 +27,9 @@ public static class nspw_math
 	[ThreadStatic]
 	private static bool _keepsX87Precision;
 
+	// Whether they are kept so on this thread now.
+	internal static bool KeepsX87Precision => _keepsX87Precision;
+
 	// Gives _keepsX87Precision back when disposed.
 	public readonly struct X87PrecisionScope(bool previous) : IDisposable
 	{
@@ -814,20 +817,31 @@ public static class nspw_math
 		return cos(degrees * all_head.DegreesToRadians);
 	}
 
-	// sin(degrees*a_PI)*factor and cos(degrees*a_PI)*factor, as the original computes them: in single-player as 1.22
-	// does, which multiplies fsin's or fcos's result as it leaves it, to 64 bits, and rounds only the product.
-	public static double SinDegreesTimes(double degrees, double factor)
+	// sin(radians)*factor and cos(radians)*factor, as the original computes them: in single-player as 1.22 does, which
+	// multiplies fsin's or fcos's result as it leaves it, to 64 bits, and rounds only the product.
+	public static double SinTimes(double radians, double factor)
 	{
 		return _keepsX87Precision
-			? X87Shortcut.MultiplySineOrCosine(degrees * all_head.DegreesToRadians, factor, false)
-			: SinDegrees(degrees) * factor;
+			? X87Shortcut.MultiplySineOrCosine(radians, factor, false)
+			: sin(radians) * factor;
+	}
+
+	public static double CosTimes(double radians, double factor)
+	{
+		return _keepsX87Precision
+			? X87Shortcut.MultiplySineOrCosine(radians, factor, true)
+			: cos(radians) * factor;
+	}
+
+	// sin(degrees*a_PI)*factor and cos(degrees*a_PI)*factor, the same way.
+	public static double SinDegreesTimes(double degrees, double factor)
+	{
+		return SinTimes(degrees * all_head.DegreesToRadians, factor);
 	}
 
 	public static double CosDegreesTimes(double degrees, double factor)
 	{
-		return _keepsX87Precision
-			? X87Shortcut.MultiplySineOrCosine(degrees * all_head.DegreesToRadians, factor, true)
-			: CosDegrees(degrees) * factor;
+		return CosTimes(degrees * all_head.DegreesToRadians, factor);
 	}
 
 	// addend+sin(degrees*a_PI) and addend+cos(degrees*a_PI), the same way: 1.22 adds fsin's or fcos's result as it
