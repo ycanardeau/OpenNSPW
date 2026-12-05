@@ -10,9 +10,11 @@ ship sat on the point, so the last bit decided which way it turned, and the batt
 
 In single-player, every site of the functions the port runs natively now computes what 1.22's x87 computes, bit for
 bit, on every platform: the directions and distances (`nspw_math.Direction` and `Distance`), and the moves, which
-multiply by a sine or a cosine, or add one (The moves). s6/303 follows 1.22 to its end, and so does every other trace
-recorded on Windows, but s1/103 and s1/8 as first recorded, which their recordings of 30 November replace (Tests). The
-sites in the code the emulator runs still round twice (What is left).
+multiply by a sine or a cosine, or add one (The moves), and the computer player's (`ComputerStrategy`). The emulator,
+which the tests compare the computer player with, computes as 1.22's x87 too (The emulator). With the directions and
+distances alone, s6/303 followed 1.22 to its end, and so did every other trace recorded on Windows, but s1/103 and s1/8
+as first recorded, which their recordings of 30 November replace (Tests). With the moves and the computer player, the
+traces are being replayed again (What is left).
 
 ## What 1.22 does
 
@@ -97,6 +99,8 @@ under control word `0x27F`, and compares every bit:
 - `MultiplyAndAddAreTheX87s`: `fsin` or `fcos` then `fmul` or `fadd` of a double, 1,000,000 of each, run natively, are
   `X87.Multiply` and `X87.Add`.
 - `DirectionAndDistanceAreTheX87s`: 1,000,000 vectors, through `nspw_math.Direction` and `Distance`.
+- `TheEmulatorsArithmeticIsTheX87s`: `fsin` and `fcos` multiplied, added and divided, each kept to 64 bits, `fsin` divided
+  by a double, and `fcom` of `fsin` with its own rounding, the doubles next to it and others, 1,000,000 of each.
 - `TheShortcutsEstimatesAreNearTheRegisters`: `X87Shortcut`'s estimates are within 2^-61 of `X87`'s registers, a
   quarter of its margin, for 1,000,000 vectors, 1,000,000 arguments of the distances' `fcos`, and 1,000,000 of the
   moves' `fsin` and `fcos`. It runs everywhere.
@@ -143,9 +147,10 @@ attackers sent off at 600 (`AttackersBreakFormation`), the anti-submarine destro
 
 1.22 has 366 transcendental instructions (162 `fcos`, 105 `fsin`, 99 `fpatan`). 123 are in the functions of
 `OpenNspw.Singleplayer`'s 57 translated subroutines (`cpu_strtgy`, `set_cpu_route`, `set_cpu_route2`, the scenarios),
-243 in the functions the port runs natively. Of these 243, 237 use the result at 80 bits; 6 store it at once.
-`set_cpu_route` and `set_cpu_route2` count among the emulated ones, but the battle calls the port's own,
-`PlanComputerRoute` and `SetCpuRoute2` (with `TakeDetour`), natively: their 38 sites are converted as well.
+243 in the other functions. Of these 243, 237 use the result at 80 bits; 6 store it at once. The game runs none of the
+translated subroutines: it runs their rewrites, `PlanComputerStrategy`, `PlanComputerRoute` and `SetCpuRoute2` (with
+`TakeDetour`), and the tests compare those with the emulated originals. Every site is converted in the rewrites, and the
+emulator computes the originals' as the x87 does (The emulator).
 
 | Function (1.22) | Port | Sites at 80 bits | |
 | --- | --- | --- | --- |
@@ -165,24 +170,46 @@ attackers sent off at 600 (`AttackersBreakFormation`), the anti-submarine destro
 | `0x415E20`, `0x417EA0`, `cont_unit_effect` (`0x41AEB0`) | | 2 each | done |
 | the sound's position (`0x4320C0`) | `PlaySoundEffect` (`EyeOf`) | 4 | done |
 | `set_cpu_route` (`0x42DA80`), `set_cpu_route2` (`0x42ED30`), run natively | `PlanComputerRoute`, `SetCpuRoute2`, `TakeDetour` | 19 each | done, natively |
-| `cpu_strtgy` (`0x404E30`), and the two above when it calls them | `OpenNspw.Singleplayer` (Sub404E30, Sub42DA80, Sub42ED30) | 85 (+38) | left |
+| `cpu_strtgy` (`0x404E30`) | `PlanComputerStrategy` (ComputerStrategy.cs: `HeadingOf`, and the distances and directions above) | 85 | done |
 
 The list, one site per line, comes from a scan of the disassembly: each `fsin`, `fcos` and `fpatan`, followed through
 the register stack to the instruction that takes it.
 
 The cost, measured with `BattleBenchmarks` (`Tick` and `TickKeepingX87Precision`, the same 1,500 ticks of a battle):
 a single-player tick takes about 2.1 times what it takes with NSPW NET's doubles, up from 1.7 times when only the
-turns and the aim kept the x87's precision. Network games compute with doubles and are unchanged.
+turns and the aim kept the x87's precision. Network games compute with doubles and are unchanged. The computer
+player's sites cost nothing measurable: they run once per frame for one fleet, and `Frame`, a whole frame at the normal
+speed, stays within its noise.
+
+## The emulator
+
+The tests run 1.22's computer player itself, translated to C# (`OpenNspw.Singleplayer`), on Enzan, and compare the
+port's rewrites with it bit for bit (`ComputerPlayerTests`). Enzan computed with doubles, the port's `sin`, `cos` and
+`atan2`, so the originals rounded twice as the rewrites did. Its x87 now keeps 80 bits where 1.22's does:
+
+- A register of its stack is an `FpuRegister`: a double, and a 64-bit mantissa when it holds more than the double, as
+  after `fsin`, `fcos` and `fpatan`. Every other result is rounded to 53 bits, as under 1.22's control word.
+- `Fpu.Extended`, an `IExtendedArithmetic`, gives `fsin`, `fcos` and `fpatan` to 64 bits, and the `fmul`, `fdiv`,
+  `fadd`, `fsub` and `fcom` that take such a register, rounded once. Registers that hold doubles keep their own
+  arithmetic, as fast as before. `fst` stores the double.
+- `X87Arithmetic` is the port's: `X87`, whose `Multiply`, `Add`, `Divide` and `Compare` take two registers of 64 bits.
+  `RunEmulated` gives it to the emulator by the same thread flag as the native code's, so that the original and its
+  rewrite compute alike; without the flag the emulator keeps NSPW NET's doubles.
+- An `fsin`, `fcos` or `fpatan` of a register that keeps 64 bits, or `__ftol` of one, throws: 1.22 has none.
+
+`ComputerPlayerTests` compare the strategy and the routes under the game's rule, as its frames run them, so that they
+check every converted site of `PlanComputerStrategy`, `PlanComputerRoute` and `SetCpuRoute2` against 1.22's machine code.
+`DoublesAreNotCpuStrtgyAsTheX87Computes` shows that they see the last bits: the strategy with NSPW NET's doubles parts
+from the emulated original in scenario 101. The routes' points do not
+change with the last bits in the scenarios tried; they decide only which way a ship goes.
 
 ## What is left
 
-1. **The emulator's FPU.** Enzan's FPU keeps doubles (`Register64`) and computes `fsin`, `fcos` and `fpatan` with the
-   port's `sin`, `cos` and `atan2`. It would keep `Extended` instead, for the sites in the emulated code, without
-   changing them one by one.
-2. **Verify**: every trace replayed (316 now, 8 to 10 hours a pass).
+**Verify**: every trace replayed (316 now, 8 to 10 hours a pass). With the moves and the computer player converted, only
+s6/303, s1/2, s1/209 and s1/304 have been replayed so far.
 
-No trace needs them so far: the replay compares doubles within a millionth ([Verification.md](Verification.md)), so a
-last bit shows only where a decision rests on it.
+The replay compares doubles within a millionth ([Verification.md](Verification.md)), so a last bit shows only where a
+decision rests on it.
 
 ## The processor
 `fsin`, `fcos` and `fpatan` are not correctly rounded, and Intel's and AMD's processors are known to differ in their last
