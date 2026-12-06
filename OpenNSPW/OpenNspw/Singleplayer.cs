@@ -455,7 +455,8 @@ public unsafe partial class Nspw
 				)
 		);
 
-		// fsin, fcos and fpatan as the port computes sin, cos and atan2, the same on every platform.
+		// fsin, fcos and fpatan as the port computes sin, cos and atan2, rounded to doubles, the same on every platform;
+		// RunEmulated gives 1.22's x87 in their place where the native code keeps its precision.
 		emulator.Cpu.Fpu.Sin = sin;
 		emulator.Cpu.Fpu.Cos = cos;
 		emulator.Cpu.Fpu.Atan2 = atan2;
@@ -471,10 +472,12 @@ public unsafe partial class Nspw
 	// Whether the emulator has been created: never in a game.
 	internal bool HasEmulator => _emulator is not null;
 
-	// Runs a function of 1.22 on the game's state.
+	// Runs a function of 1.22 on the game's state, with the x87 that the native code has on this thread
+	// (nspw_math.KeepX87Precision): 1.22's, or NSPW NET's doubles.
 	internal uint RunEmulated(uint address, params ReadOnlySpan<uint> arguments)
 	{
 		var emulator = Emulator;
+		emulator.Cpu.Fpu.Extended = nspw_math.KeepsX87Precision ? X87Arithmetic.Instance : null;
 		CopyIn(emulator);
 		var result = emulator.Run(address, arguments);
 		CopyOut(emulator);

@@ -190,7 +190,12 @@ internal static class X87Shortcut
 		{
 			var (product, productLo) = TwoProduct(s, d);
 			var rest =
-				-productLo - s * sineLo - sLo * d + c * cosineMinusOne + c * cosineMinusOneLo + cLo * cosineMinusOne;
+				-productLo
+				- s * sineLo
+				- sLo * d
+				+ c * cosineMinusOne
+				+ c * cosineMinusOneLo
+				+ cLo * cosineMinusOne;
 			var (sum, error) = TwoSum(c, -product);
 			return FastTwoSum(sum, error + cLo + rest);
 		}
@@ -198,7 +203,12 @@ internal static class X87Shortcut
 		{
 			var (product, productLo) = TwoProduct(c, d);
 			var rest =
-				productLo + c * sineLo + cLo * d + s * cosineMinusOne + s * cosineMinusOneLo + sLo * cosineMinusOne;
+				productLo
+				+ c * sineLo
+				+ cLo * d
+				+ s * cosineMinusOne
+				+ s * cosineMinusOneLo
+				+ sLo * cosineMinusOne;
 			var (sum, error) = TwoSum(s, product);
 			return FastTwoSum(sum, error + sLo + rest);
 		}
@@ -229,5 +239,80 @@ internal static class X87Shortcut
 				return hi;
 		}
 		return X87.Divide(dividend, X87.Fcos(x));
+	}
+
+	// The angles the moves take, up to 2^6, and their remainders, down to 2^-60 (in 1.22, a heading of exactly 90° leaves
+	// some 3e-13, as its 0.01745329251994 is not π/180).
+	private static readonly double LargestAngle = Math.ScaleB(1, 6);
+	private static readonly double SmallestRemainder = Math.ScaleB(1, -60);
+
+	// fsin(x) or fcos(x) for |x| <= 2^6, as two doubles, or null where the estimate cannot vouch for itself: x less N
+	// times the x87's π/2, exactly, for the nearest N, as fsin and fcos reduce it, then the sine or the cosine of the
+	// remainder by N's quadrant.
+	internal static (double Hi, double Lo)? SineOrCosineOf(double x, bool cosine)
+	{
+		if (!(Math.Abs(x) <= LargestAngle))
+			return null;
+		var n = Math.Round(x / HalfPiHi);
+		double r,
+			rLo;
+		if (n == 0)
+			(r, rLo) = (x, 0);
+		else
+		{
+			// N·π/2 as p + pe + N·lo, each exact (lo has at most 14 bits, N at most 6); x - p is exact, as x lies within
+			// π/4 of p.
+			var (p, pe) = TwoProduct(n, HalfPiHi);
+			var (u, v) = TwoSum(pe, n * HalfPiLo);
+			var (s, t) = TwoSum(x - p, -u);
+			(r, rLo) = FastTwoSum(s, t - v);
+		}
+		if (r == 0 || Math.Abs(r) < SmallestRemainder)
+			return null;
+
+		// cos x is C, -S, -C, S and sin x is S, C, -S, -C by quadrant, for S = sin r and C = cos r.
+		var quadrant = (int)((long)n & 3);
+		var takesCosine = (quadrant & 1) == 0 ? cosine : !cosine;
+		var (hi, lo) = SineOrCosine(Math.Abs(r), r < 0 ? -rLo : rLo, takesCosine);
+		var negative = cosine ? quadrant is 1 or 2 : quadrant is 2 or 3;
+		if (!takesCosine && r < 0)
+			negative = !negative;
+		return negative ? (-hi, -lo) : (hi, lo);
+	}
+
+	// X87.Multiply(X87.Fsin(x), factor) or X87.Multiply(X87.Fcos(x), factor): fmul by a double of the register fsin or
+	// fcos leaves.
+	public static double MultiplySineOrCosine(double x, double factor, bool cosine)
+	{
+		if (
+			IsOrdinary(factor)
+			&& SineOrCosineOf(x, cosine) is var (value, valueLo)
+			&& IsOrdinary(value)
+		)
+		{
+			var (product, productLo) = TwoProduct(value, factor);
+			var (hi, lo) = FastTwoSum(product, productLo + valueLo * factor);
+			if (Decides(hi, lo))
+				return hi;
+		}
+		return X87.Multiply(cosine ? X87.Fcos(x) : X87.Fsin(x), factor);
+	}
+
+	// X87.Add(X87.Fsin(x), addend) or X87.Add(X87.Fcos(x), addend): fadd of a double to the register. The estimate's
+	// error is relative to the sine or cosine, so the sum must lie that far inside its double's interval.
+	public static double AddSineOrCosine(double x, double addend, bool cosine)
+	{
+		if (
+			IsOrdinary(addend)
+			&& SineOrCosineOf(x, cosine) is var (value, valueLo)
+			&& IsOrdinary(value)
+		)
+		{
+			var (sum, error) = TwoSum(value, addend);
+			var (hi, lo) = FastTwoSum(sum, error + valueLo);
+			if (IsOrdinary(hi) && Math.Abs(value) <= Math.Abs(hi) && Decides(hi, lo))
+				return hi;
+		}
+		return X87.Add(cosine ? X87.Fcos(x) : X87.Fsin(x), addend);
 	}
 }

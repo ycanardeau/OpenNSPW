@@ -83,6 +83,18 @@ public class BattleBenchmarks
 		}
 	}
 
+	// The same ticks with the sines, cosines and arc tangents that 1.22's x87 keeps in a register, as single-player
+	// battles compute them (nspw_math.KeepX87Precision, docs/X87Emulation.md).
+	[Benchmark(OperationsPerInvoke = Ticks)]
+	public void TickKeepingX87Precision()
+	{
+		using var precision = nspw_math.KeepX87Precision(true);
+		for (var i = 0; i < Ticks; i++)
+		{
+			_game.Tick();
+		}
+	}
+
 	// A whole frame at the normal speed (UpdateFrame): input, a tick, drawing the battle and showing the frame.
 	[Benchmark(OperationsPerInvoke = Frames)]
 	public void Frame()

@@ -1022,7 +1022,7 @@ public unsafe partial class Nspw
 			Units[n]
 				.SetPathPoint(
 					0,
-					Units[carrier].Position + WorldVector.FromDirection(astern) * 560.0
+					Units[carrier].Position + WorldVector.FromDirection(astern, 560.0)
 				);
 		}
 		else
@@ -1030,18 +1030,24 @@ public unsafe partial class Nspw
 			Units[n]
 				.SetPathPoint(
 					0,
-					Units[carrier].Position + WorldVector.FromDirection(astern) * 280.0
+					Units[carrier].Position + WorldVector.FromDirection(astern, 280.0)
 				);
 		}
 
 		Units[n]
-			.SetPathPoint(1, Units[carrier].Position + WorldVector.FromDirection(astern) * 130.0);
+			.SetPathPoint(1, Units[carrier].Position + WorldVector.FromDirection(astern, 130.0));
+
+		// 1.22 multiplies the cosine by 10 in its register, but the sine as the copy it stored, rounded (0x417477,
+		// 0x417489).
+		Units[n]
+			.SetPathPoint(
+				2,
+				Units[carrier].Position
+					+ new WorldVector(astern.CosTimes(10.0), astern.Sin() * 10.0)
+			);
 
 		Units[n]
-			.SetPathPoint(2, Units[carrier].Position + WorldVector.FromDirection(astern) * 10.0);
-
-		Units[n]
-			.SetPathPoint(3, Units[carrier].Position + WorldVector.FromDirection(heading) * 100.0);
+			.SetPathPoint(3, Units[carrier].Position + WorldVector.FromDirection(heading, 100.0));
 
 		Units[n].EndPath(4);
 		Units[n].IsStopping = false;
@@ -1111,7 +1117,7 @@ public unsafe partial class Nspw
 					Units[n]
 						.SetPathPoint(
 							0,
-							Units[carrier].Position + WorldVector.FromDirection(astern) * 560.0
+							Units[carrier].Position + WorldVector.FromDirection(astern, 560.0)
 						);
 				}
 				else
@@ -1119,26 +1125,29 @@ public unsafe partial class Nspw
 					Units[n]
 						.SetPathPoint(
 							0,
-							Units[carrier].Position + WorldVector.FromDirection(astern) * 280.0
+							Units[carrier].Position + WorldVector.FromDirection(astern, 280.0)
 						);
 				}
 
 				Units[n]
 					.SetPathPoint(
 						1,
-						Units[carrier].Position + WorldVector.FromDirection(astern) * 130.0
+						Units[carrier].Position + WorldVector.FromDirection(astern, 130.0)
 					);
 
+				// 1.22 multiplies the cosine by 10 in its register, but the sine as the copy it stored, rounded (0x41775C,
+				// 0x41776E).
 				Units[n]
 					.SetPathPoint(
 						2,
-						Units[carrier].Position + WorldVector.FromDirection(astern) * 10.0
+						Units[carrier].Position
+							+ new WorldVector(astern.CosTimes(10.0), astern.Sin() * 10.0)
 					);
 
 				Units[n]
 					.SetPathPoint(
 						3,
-						Units[carrier].Position + WorldVector.FromDirection(heading) * 100.0
+						Units[carrier].Position + WorldVector.FromDirection(heading, 100.0)
 					);
 				break;
 
@@ -1147,19 +1156,22 @@ public unsafe partial class Nspw
 				Units[n]
 					.SetPathPoint(
 						0,
-						Units[carrier].Position + WorldVector.FromDirection(astern) * 130.0
+						Units[carrier].Position + WorldVector.FromDirection(astern, 130.0)
 					);
 
+				// 1.22 multiplies the sine by 10 in its register, but the cosine as the copy it stored, rounded (0x4177F1,
+				// 0x417807).
 				Units[n]
 					.SetPathPoint(
 						1,
-						Units[carrier].Position + WorldVector.FromDirection(astern) * 10.0
+						Units[carrier].Position
+							+ new WorldVector(astern.Cos() * 10.0, astern.SinTimes(10.0))
 					);
 
 				Units[n]
 					.SetPathPoint(
 						2,
-						Units[carrier].Position + WorldVector.FromDirection(heading) * 100.0
+						Units[carrier].Position + WorldVector.FromDirection(heading, 100.0)
 					);
 				break;
 
@@ -1168,13 +1180,13 @@ public unsafe partial class Nspw
 				Units[n]
 					.SetPathPoint(
 						0,
-						Units[carrier].Position + WorldVector.FromDirection(astern) * 10.0
+						Units[carrier].Position + WorldVector.FromDirection(astern, 10.0)
 					);
 
 				Units[n]
 					.SetPathPoint(
 						1,
-						Units[carrier].Position + WorldVector.FromDirection(heading) * 100.0
+						Units[carrier].Position + WorldVector.FromDirection(heading, 100.0)
 					);
 				break;
 		}
@@ -1314,7 +1326,7 @@ public unsafe partial class Nspw
 		var eye = unit.Position;
 		if (unit.Kind == UnitKind.Fighter)
 		{
-			eye += WorldVector.FromDirection(unit.Direction) * FT_EYE;
+			eye += WorldVector.FromDirection(unit.Direction, FT_EYE);
 		}
 
 		return eye;

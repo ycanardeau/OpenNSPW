@@ -20,6 +20,13 @@ public readonly struct WorldVector(double x, double y)
 		return new WorldVector(direction.Cos(), direction.Sin());
 	}
 
+	// The vector of a length in a direction, `CosDegrees(direction)*length` and `SinDegrees(direction)*length`, as 1.22
+	// computes a move where it multiplies the registers fcos and fsin leave (Angle.CosTimes and SinTimes).
+	public static WorldVector FromDirection(Angle direction, double length)
+	{
+		return new WorldVector(direction.CosTimes(length), direction.SinTimes(length));
+	}
+
 	// Each component times the factor, as `x*factor` and `y*factor` compute them.
 	public static WorldVector operator *(WorldVector vector, double factor)
 	{

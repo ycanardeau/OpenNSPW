@@ -377,7 +377,7 @@ public unsafe partial class Nspw
 				{
 					bearing += turnRate;
 					bearing = bearing.WrapNegative().WrapFullTurn();
-					futurePosition += WorldVector.FromDirection(bearing) * other.Speed; // とりあえずターン後
+					futurePosition += WorldVector.FromDirection(bearing, other.Speed); // とりあえずターン後
 				}
 
 				bearing = (futurePosition - unit.Position).Direction;
@@ -499,7 +499,7 @@ public unsafe partial class Nspw
 							// ただの駆逐艦
 							direction += 180;
 							direction = ReduceHeading(direction);
-							fire.Position += WorldVector.FromDirection(direction) * 20;
+							fire.Position += WorldVector.FromDirection(direction, 20);
 						}
 						else
 						{
@@ -554,7 +554,7 @@ public unsafe partial class Nspw
 				// 敵の未来位置を求めます。
 				var futurePosition =
 					other.Position
-					+ WorldVector.FromDirection(other.Direction) * (other.Speed * flightTicks); // とりあえずターン後
+					+ WorldVector.FromDirection(other.Direction, other.Speed * flightTicks); // とりあえずターン後
 
 				// 攻撃地点から攻撃目標地点への絶対方位、方位角
 				var otherBearing = (futurePosition - unit.Position).Direction; // 絶対方位
@@ -775,7 +775,7 @@ public unsafe partial class Nspw
 				// 攻撃地点から攻撃目標地点への絶対方位、方位角
 				var futurePosition =
 					other.Position
-					+ WorldVector.FromDirection(other.Direction) * (other.Speed * runTicks); // 標的の未来位置
+					+ WorldVector.FromDirection(other.Direction, other.Speed * runTicks); // 標的の未来位置
 				/****
 							drctn=unit[n].drctn_add;
 							drctn2=unit[n].drctn;
@@ -941,8 +941,7 @@ public unsafe partial class Nspw
 
 			// 攻撃地点から攻撃目標地点への絶対方位、方位角
 			var futurePosition =
-				other.Position
-				+ WorldVector.FromDirection(other.Direction) * (other.Speed * runTicks); // 標的の未来位置
+				other.Position + WorldVector.FromDirection(other.Direction, other.Speed * runTicks); // 標的の未来位置
 
 			bearing = (futurePosition - unit.Position).Direction; // 未来位置への絶対角
 
@@ -1064,8 +1063,7 @@ public unsafe partial class Nspw
 
 		// ターゲットの未来位置を求めます。
 		var futurePosition =
-			other.Position
-			+ WorldVector.FromDirection(other.Direction) * (other.Speed * flightTicks); // ターン後
+			other.Position + WorldVector.FromDirection(other.Direction, other.Speed * flightTicks); // ターン後
 
 		// ターゲットの方位関係を
 		var bearing = (futurePosition - unit.Position).Direction;
@@ -1204,7 +1202,7 @@ public unsafe partial class Nspw
 				{
 					bearing += turnRate;
 					bearing = bearing.WrapNegative().WrapFullTurn();
-					futurePosition += WorldVector.FromDirection(bearing) * other.Speed; // とりあえずターン後
+					futurePosition += WorldVector.FromDirection(bearing, other.Speed); // とりあえずターン後
 				}
 
 				bearing = (futurePosition - unit.Position).Direction;
@@ -1323,8 +1321,7 @@ public unsafe partial class Nspw
 
 		// ターゲットの未来位置を求めます。
 		var futurePosition =
-			other.Position
-			+ WorldVector.FromDirection(other.Direction) * (other.Speed * flightTicks); // ターン後
+			other.Position + WorldVector.FromDirection(other.Direction, other.Speed * flightTicks); // ターン後
 
 		// ターゲットの方位関係を
 		var bearing = (futurePosition - unit.Position).Direction;
@@ -1855,8 +1852,10 @@ public unsafe partial class Nspw
 
 		var futurePosition =
 			Units[target].Position
-			+ WorldVector.FromDirection(Units[target].Direction)
-				* ((AIR_TPD_LOS_DSTC / AIR_TPD_SPD) * Units[target].Speed); // とりあえずターン後
+			+ WorldVector.FromDirection(
+				Units[target].Direction,
+				(AIR_TPD_LOS_DSTC / AIR_TPD_SPD) * Units[target].Speed
+			); // とりあえずターン後
 
 		var relativeBearing = (futurePosition - unit.Position).Direction;
 
@@ -1904,7 +1903,7 @@ public unsafe partial class Nspw
 				direction = direction.WholeDegrees();
 
 				unit.EmergencyDestination =
-					unit.Position + WorldVector.FromDirection(direction) * 300;
+					unit.Position + WorldVector.FromDirection(direction, 300);
 				unit.EmergencyFlags[0] = 20 + Random(300);
 
 				// 部下、多分戦闘機に帰投命令
@@ -1978,7 +1977,7 @@ public unsafe partial class Nspw
 			return false;
 		var futurePosition =
 			Units[target].Position
-			+ WorldVector.FromDirection(Units[target].Direction) * (Units[target].Speed * 70.0);
+			+ WorldVector.FromDirection(Units[target].Direction, Units[target].Speed * 70.0);
 
 		bearing = (futurePosition - unit.Position).Direction;
 		var relativeBearing = bearing - unit.Direction;
@@ -2051,7 +2050,7 @@ public unsafe partial class Nspw
 					}
 					else
 					{
-						fire.Position += WorldVector.FromDirection(fire.Direction) * 130;
+						fire.Position += WorldVector.FromDirection(fire.Direction, 130);
 					}
 
 					fire.Speed = 0.3;
@@ -2088,7 +2087,7 @@ public unsafe partial class Nspw
 					}
 					else
 					{
-						fire.Position += WorldVector.FromDirection(fire.Direction) * 130;
+						fire.Position += WorldVector.FromDirection(fire.Direction, 130);
 					}
 
 					fire.Speed = 0.3;
@@ -2477,7 +2476,7 @@ public unsafe partial class Nspw
 				Units[n]
 					.SetPathPoint(
 						0,
-						Units[leader].Position + WorldVector.FromDirection(angle) * distance
+						Units[leader].Position + WorldVector.FromDirection(angle, distance)
 					);
 				Units[n].EndPath(1);
 			}
@@ -2523,7 +2522,7 @@ public unsafe partial class Nspw
 				Units[n]
 					.SetPathPoint(
 						0,
-						Units[leader].Position + WorldVector.FromDirection(angle) * distance
+						Units[leader].Position + WorldVector.FromDirection(angle, distance)
 					);
 
 				if (flight >= 0)
@@ -2586,7 +2585,7 @@ public unsafe partial class Nspw
 					Units[n]
 						.SetPathPoint(
 							0,
-							Units[n].GetPathPoint(0) + WorldVector.FromDirection(angle) * distance
+							Units[n].GetPathPoint(0) + WorldVector.FromDirection(angle, distance)
 						);
 					Units[n].EndPath(1);
 				}
@@ -2603,7 +2602,7 @@ public unsafe partial class Nspw
 			Units[n]
 				.SetPathPoint(
 					0,
-					Units[leader].Position + WorldVector.FromDirection(angle) * distance
+					Units[leader].Position + WorldVector.FromDirection(angle, distance)
 				);
 			Units[n].EndPath(1);
 
@@ -2690,8 +2689,8 @@ public unsafe partial class Nspw
 			unit.EmergencyDestination =
 				unit.Position
 				+ new WorldVector(
-					unit.Direction.Cos() * (100 + Random(50)),
-					unit.Direction.Sin() * (100 + Random(50))
+					unit.Direction.CosTimes(100 + Random(50)),
+					unit.Direction.SinTimes(100 + Random(50))
 				);
 			unit.EmergencyFlags[0] = 100;
 			unit.IsStopping = false;
@@ -2761,7 +2760,7 @@ public unsafe partial class Nspw
 					evasion = ReduceHeading(evasion);
 
 					unit.EmergencyDestination =
-						unit.Position + WorldVector.FromDirection(evasion) * 300;
+						unit.Position + WorldVector.FromDirection(evasion, 300);
 					unit.EmergencyFlags[0] = 70 + Random(40);
 
 					return;
@@ -2772,7 +2771,7 @@ public unsafe partial class Nspw
 		// 敵機の直前にＥｍ＿Ｘｙを設定します。
 		unit.EmergencyDestination =
 			Units[target].Position
-			+ WorldVector.FromDirection(Units[target].Direction) * (Units[target].Speed * 20.0);
+			+ WorldVector.FromDirection(Units[target].Direction, Units[target].Speed * 20.0);
 		unit.EmergencyFlags[0] = 70 + Random(40);
 		unit.IsStopping = false;
 		if (Random(10) == 0)
@@ -2841,7 +2840,7 @@ public unsafe partial class Nspw
 						evasion = evasion.WholeDegrees();
 
 						unit.EmergencyDestination =
-							unit.Position + WorldVector.FromDirection(evasion) * 300;
+							unit.Position + WorldVector.FromDirection(evasion, 300);
 						unit.EmergencyFlags[0] = 100;
 
 						return;
@@ -3025,8 +3024,7 @@ public unsafe partial class Nspw
 				{
 					return;
 				}
-				var aim =
-					Units[target].Position + WorldVector.FromDirection(Units[target].Direction); // とりあえずターン後
+				var aim = Units[target].Position.Ahead(Units[target].Direction); // とりあえずターン後
 				unit.SetPathPoint(0, aim);
 				unit.EndPath(1);
 				unit.IsStopping = false;
@@ -3043,8 +3041,10 @@ public unsafe partial class Nspw
 					ticks = 70.0;
 				var aim =
 					Units[target].Position
-					+ WorldVector.FromDirection(Units[target].Direction)
-						* (Units[target].Speed * ticks); // とりあえずターン後
+					+ WorldVector.FromDirection(
+						Units[target].Direction,
+						Units[target].Speed * ticks
+					); // とりあえずターン後
 				unit.SetPathPoint(0, aim);
 				unit.EndPath(1);
 				unit.IsStopping = false;
@@ -3080,7 +3080,7 @@ public unsafe partial class Nspw
 			{
 				unit.SetPathPoint(
 					0,
-					unit.Position + WorldVector.FromDirection(unit.Direction) * 300
+					unit.Position + WorldVector.FromDirection(unit.Direction, 300)
 				);
 				unit.EndPath(1);
 				unit.IsStopping = false;
@@ -3207,11 +3207,11 @@ public unsafe partial class Nspw
 				{
 					var toContact = (other.ContactPosition - unit.Position).NonZero();
 					var heading = new Angle(
-						atan2(toContact.Y, toContact.X) * RadiansToDegrees + (20 - Random(40))
+						ArcTangentDegrees(toContact.Y, toContact.X) + (20 - Random(40))
 					).WholeDegrees();
 
 					unit.EmergencyDestination =
-						unit.Position + WorldVector.FromDirection(heading) * (distance + 300);
+						unit.Position + WorldVector.FromDirection(heading, distance + 300);
 					unit.EmergencyFlags[0] = 600;
 					unit.EmergencyFlags[1] = n;
 					return false;
@@ -3289,8 +3289,7 @@ public unsafe partial class Nspw
 				}
 				evasion = ReduceHeading(evasion);
 
-				unit.EmergencyDestination =
-					unit.Position + WorldVector.FromDirection(evasion) * 300;
+				unit.EmergencyDestination = unit.Position + WorldVector.FromDirection(evasion, 300);
 				unit.EmergencyFlags[0] = 200 + Random(250);
 
 				return false;
@@ -3334,7 +3333,7 @@ public unsafe partial class Nspw
 
 			var heading = direction.WholeDegrees();
 
-			unit.EmergencyDestination = unit.Position + WorldVector.FromDirection(heading) * 300;
+			unit.EmergencyDestination = unit.Position + WorldVector.FromDirection(heading, 300);
 			unit.EmergencyFlags[0] = 100;
 		}
 	}
@@ -3366,8 +3365,7 @@ public unsafe partial class Nspw
 
 				evasion = ReduceHeading(evasion);
 
-				unit.EmergencyDestination =
-					unit.Position + WorldVector.FromDirection(evasion) * 300;
+				unit.EmergencyDestination = unit.Position + WorldVector.FromDirection(evasion, 300);
 				unit.EmergencyFlags[0] = 100 + Random(150);
 
 				return false;

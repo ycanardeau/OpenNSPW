@@ -234,7 +234,7 @@ public unsafe partial class Nspw
 		if (fire.Ticks <= fire.FlightTime)
 		{
 			var previousPosition = fire.Position;
-			fire.Position += WorldVector.FromDirection(fire.Direction) * fire.Speed;
+			fire.Position += WorldVector.FromDirection(fire.Direction, fire.Speed);
 			fire.Speed += fire.Acceleration;
 
 			var lands = false;
@@ -412,7 +412,7 @@ public unsafe partial class Nspw
 		if (fire.Speed >= fire.FinalSpeed)
 		{
 			var previousPosition = fire.Position;
-			fire.Position += WorldVector.FromDirection(fire.Direction) * fire.Speed;
+			fire.Position += WorldVector.FromDirection(fire.Direction, fire.Speed);
 			fire.Speed += fire.Acceleration;
 
 			n = fire.Target; // ターゲットナンバー
@@ -472,7 +472,7 @@ public unsafe partial class Nspw
 		if (fire.Ticks != 0)
 		{ //
 			var previousPosition = fire.Position;
-			fire.Position += WorldVector.FromDirection(fire.Direction) * fire.Speed;
+			fire.Position += WorldVector.FromDirection(fire.Direction, fire.Speed);
 
 			fire.Speed += fire.Acceleration; // 弾が減速
 
@@ -491,7 +491,7 @@ public unsafe partial class Nspw
 		}
 		else
 		{ // 炸裂！
-			fire.Position += WorldVector.FromDirection(fire.Direction) * fire.Speed;
+			fire.Position += WorldVector.FromDirection(fire.Direction, fire.Speed);
 
 			// 砲弾炸裂
 			var f = FindFreeEffect();
@@ -608,7 +608,7 @@ public unsafe partial class Nspw
 		if (fire.Ticks != 0)
 		{ //
 			var previousPosition = fire.Position;
-			fire.Position += WorldVector.FromDirection(fire.Direction) * fire.Speed;
+			fire.Position += WorldVector.FromDirection(fire.Direction, fire.Speed);
 
 			fire.Speed += fire.Acceleration; // 弾が減速
 			if (IsEffectTick)
@@ -638,7 +638,7 @@ public unsafe partial class Nspw
 		}
 		else
 		{ // 炸裂！
-			fire.Position += WorldVector.FromDirection(fire.Direction) * fire.Speed;
+			fire.Position += WorldVector.FromDirection(fire.Direction, fire.Speed);
 
 			// 砲弾炸裂
 			// 煙
@@ -715,7 +715,7 @@ public unsafe partial class Nspw
 		if (fire.Ticks != 0)
 		{ //
 			var previousPosition = fire.Position;
-			fire.Position += WorldVector.FromDirection(fire.Direction) * fire.Speed;
+			fire.Position += WorldVector.FromDirection(fire.Direction, fire.Speed);
 			if (fire.Ticks > fire.FlightTime)
 				fire.Speed -= fire.Acceleration; // 弾が上昇中
 			else
@@ -747,7 +747,7 @@ public unsafe partial class Nspw
 		}
 		else
 		{ // 着弾！
-			fire.Position += WorldVector.FromDirection(fire.Direction) * fire.Speed;
+			fire.Position += WorldVector.FromDirection(fire.Direction, fire.Speed);
 			n = fire.Target;
 			var hit = CheckHit(m);
 			fire.Target = 0;
@@ -854,13 +854,13 @@ public unsafe partial class Nspw
 			// the ship that fired it, of whichever side, as it is fired. The arming time is there so that a torpedo cannot hit
 			// as it is fired, but the code does not show whether testing behind the torpedo, or hitting where it ends, was
 			// meant. Kept as is for compatibility with 1.22 and NSPW NET.
-			if (IsLandAt(fire.Position + WorldVector.FromDirection(fire.Direction) * -40))
+			if (IsLandAt(fire.Position + WorldVector.FromDirection(fire.Direction, -40)))
 			{
 				fire.Ticks = fire.FlightTime;
 			}
 
 			var previousPosition = fire.Position;
-			fire.Position += WorldVector.FromDirection(fire.Direction) * fire.Speed;
+			fire.Position += WorldVector.FromDirection(fire.Direction, fire.Speed);
 			fire.Speed += fire.Acceleration;
 
 			var hit = 0;
@@ -972,7 +972,7 @@ public unsafe partial class Nspw
 				if (fire.Ticks == 50)
 					Sound.PlaySoundEffect(SoundId.BombFalling, fire.Position);
 
-				fire.Position += WorldVector.FromDirection(fire.Direction) * fire.Speed;
+				fire.Position += WorldVector.FromDirection(fire.Direction, fire.Speed);
 				fire.Speed += fire.Acceleration;
 				if (IsEffectTick)
 				{
@@ -988,7 +988,7 @@ public unsafe partial class Nspw
 		}
 		else
 		{ // 着弾！
-			fire.Position += WorldVector.FromDirection(fire.Direction) * fire.Speed;
+			fire.Position += WorldVector.FromDirection(fire.Direction, fire.Speed);
 			var hit = 0;
 			for (n = 1; n <= MaxUnitId; n++)
 			{
@@ -1590,7 +1590,7 @@ public unsafe partial class Nspw
 				_ => 16,
 			};
 
-			effect.Position += WorldVector.FromDirection(heading) * distance;
+			effect.Position += WorldVector.FromDirection(heading, distance);
 
 			effect.SpriteNumber = 8; // ソースファイル上の番号
 		}

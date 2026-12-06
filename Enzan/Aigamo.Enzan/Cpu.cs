@@ -246,30 +246,81 @@ public sealed class Cpu(Memory<byte> memory, Register32 offset, Action<Register3
 		return result;
 	}
 
+	// The Fpu's IExtendedArithmetic, which a register that keeps 64 bits comes from.
+	private IExtendedArithmetic ExtendedArithmetic =>
+		Fpu.Extended
+		?? throw new InvalidOperationException(
+			"A register keeps 64 bits without an IExtendedArithmetic."
+		);
+
+	// The operand of fsin, fcos or fpatan, a double: 1.22's take the result of an instruction that rounds to 53 bits.
+	private static double Operand(FpuRegister value) =>
+		value.IsExtended
+			? throw new NotSupportedException(
+				"fsin, fcos and fpatan of a register that keeps 64 bits are not emulated."
+			)
+			: value.ToDouble();
+
+	// left + right, rounded once to 53 bits.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private FpuRegister Add(FpuRegister left, FpuRegister right) =>
+		Register64.FromDouble(
+			left.IsExtended || right.IsExtended
+				? ExtendedArithmetic.Add(left, right)
+				: left.ToDouble() + right.ToDouble()
+		);
+
+	// left * right, rounded once to 53 bits.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private FpuRegister Multiply(FpuRegister left, FpuRegister right) =>
+		Register64.FromDouble(
+			left.IsExtended || right.IsExtended
+				? ExtendedArithmetic.Multiply(left, right)
+				: left.ToDouble() * right.ToDouble()
+		);
+
+	// dividend / divisor, rounded once to 53 bits.
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private FpuRegister Divide(FpuRegister dividend, FpuRegister divisor) =>
+		Register64.FromDouble(
+			dividend.IsExtended || divisor.IsExtended
+				? ExtendedArithmetic.Divide(dividend, divisor)
+				: dividend.ToDouble() / divisor.ToDouble()
+		);
+
 	/// <summary>
 	/// Add.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fadd(Register64 left, Register64 right) =>
-		Register64.FromDouble(left.ToDouble() + right.ToDouble());
+	public FpuRegister Fadd(FpuRegister left, FpuRegister right) => Add(left, right);
 
 	/// <summary>
 	/// Change sign.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fchs(Register64 value) => Register64.FromDouble(-value.ToDouble());
+	public FpuRegister Fchs(FpuRegister value) => value.Negate();
 
 	/// <summary>
 	/// Compare floating point values.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public void Fcom(Register64 value)
+	public void Fcom(FpuRegister value)
 	{
-		if (Fpu.Stack[0].ToDouble() > value.ToDouble())
+		var top = Fpu.Stack[0];
+		if (
+			(top.IsExtended || value.IsExtended)
+			&& !double.IsNaN(top.ToDouble())
+			&& !double.IsNaN(value.ToDouble())
+		)
+		{
+			var order = ExtendedArithmetic.Compare(top, value);
+			Fpu.Status.Update(c3: order == 0, c2: false, c0: order < 0);
+		}
+		else if (top.ToDouble() > value.ToDouble())
 			Fpu.Status.Update(c3: false, c2: false, c0: false);
-		else if (Fpu.Stack[0].ToDouble() < value.ToDouble())
+		else if (top.ToDouble() < value.ToDouble())
 			Fpu.Status.Update(c3: false, c2: false, c0: true);
-		else if (Fpu.Stack[0].ToDouble() == value.ToDouble())
+		else if (top.ToDouble() == value.ToDouble())
 			Fpu.Status.Update(c3: true, c2: false, c0: false);
 		else
 			Fpu.Status.Update(c3: true, c2: true, c0: true);
@@ -279,28 +330,30 @@ public sealed class Cpu(Memory<byte> memory, Register32 offset, Action<Register3
 	/// Cosine.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fcos(Register64 value) => Register64.FromDouble(Fpu.Cos(value.ToDouble()));
-
-	/// <summary>
-	/// Reverse divide.
-	/// </summary>
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fdiv(Register64 dividend, Register64 divisor) =>
-		Register64.FromDouble(dividend.ToDouble() / divisor.ToDouble());
-
-	/// <summary>
-	/// Reverse divide.
-	/// </summary>
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fdivr(Register64 divisor, Register64 dividend) =>
-		Register64.FromDouble(dividend.ToDouble() / divisor.ToDouble());
+	public FpuRegister Fcos(FpuRegister value) =>
+		Fpu.Extended is { } extended
+			? extended.Cos(Operand(value))
+			: Register64.FromDouble(Fpu.Cos(value.ToDouble()));
 
 	/// <summary>
 	/// Divide.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fidiv(Register64 dividend, Register32 divisor) =>
-		Register64.FromDouble(dividend.ToDouble() / (int)divisor.Value);
+	public FpuRegister Fdiv(FpuRegister dividend, FpuRegister divisor) => Divide(dividend, divisor);
+
+	/// <summary>
+	/// Reverse divide.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public FpuRegister Fdivr(FpuRegister divisor, FpuRegister dividend) =>
+		Divide(dividend, divisor);
+
+	/// <summary>
+	/// Divide.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public FpuRegister Fidiv(FpuRegister dividend, Register32 divisor) =>
+		Divide(dividend, Register64.FromDouble((int)divisor.Value));
 
 	/// <summary>
 	/// Load integer.
@@ -312,14 +365,14 @@ public sealed class Cpu(Memory<byte> memory, Register32 offset, Action<Register3
 	/// Multiply.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fimul(Register64 left, Register32 right) =>
-		Register64.FromDouble(left.ToDouble() * (int)right.Value);
+	public FpuRegister Fimul(FpuRegister left, Register32 right) =>
+		Multiply(left, Register64.FromDouble((int)right.Value));
 
 	/// <summary>
 	/// Load floating point value.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public void Fld(Register64 value) => Fpu.Stack.Push(value);
+	public void Fld(FpuRegister value) => Fpu.Stack.Push(value);
 
 	/// <summary>
 	/// Store x87 FPU status word.
@@ -331,54 +384,56 @@ public sealed class Cpu(Memory<byte> memory, Register32 offset, Action<Register3
 	/// Partial arctangent.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fpatan(Register64 y, Register64 x) =>
-		Register64.FromDouble(Fpu.Atan2(y.ToDouble(), x.ToDouble()));
+	public FpuRegister Fpatan(FpuRegister y, FpuRegister x) =>
+		Fpu.Extended is { } extended
+			? extended.Atan2(Operand(y), Operand(x))
+			: Register64.FromDouble(Fpu.Atan2(y.ToDouble(), x.ToDouble()));
 
 	/// <summary>
 	/// Multiply.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fmul(Register64 left, Register64 right) =>
-		Register64.FromDouble(left.ToDouble() * right.ToDouble());
+	public FpuRegister Fmul(FpuRegister left, FpuRegister right) => Multiply(left, right);
 
 	/// <summary>
 	/// Multiply.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fmul(Register64 left, Register32 right) =>
-		Register64.FromDouble(left.ToDouble() * right.ToSingle());
+	public FpuRegister Fmul(FpuRegister left, Register32 right) =>
+		Multiply(left, Register64.FromDouble(right.ToSingle()));
 
 	/// <summary>
 	/// Sine.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fsin(Register64 value) => Register64.FromDouble(Fpu.Sin(value.ToDouble()));
+	public FpuRegister Fsin(FpuRegister value) =>
+		Fpu.Extended is { } extended
+			? extended.Sin(Operand(value))
+			: Register64.FromDouble(Fpu.Sin(value.ToDouble()));
 
 	/// <summary>
-	/// Store floating point value.
+	/// Store floating point value: the register rounded to 53 bits.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fst(Register64 value) => value;
+	public Register64 Fst(FpuRegister value) => value.Rounded;
 
 	/// <summary>
 	/// Subtract.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fsub(Register64 left, Register64 right) =>
-		Register64.FromDouble(left.ToDouble() - right.ToDouble());
+	public FpuRegister Fsub(FpuRegister left, FpuRegister right) => Add(left, right.Negate());
 
 	/// <summary>
 	/// Reverse subtract.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Register64 Fsubr(Register64 left, Register64 right) =>
-		Register64.FromDouble(right.ToDouble() - left.ToDouble());
+	public FpuRegister Fsubr(FpuRegister left, FpuRegister right) => Add(right, left.Negate());
 
 	/// <summary>
 	/// Exchange register contents.
 	/// </summary>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public (Register64, Register64) Fxch(Register64 left, Register64 right) => (right, left);
+	public (FpuRegister, FpuRegister) Fxch(FpuRegister left, FpuRegister right) => (right, left);
 
 	/// <summary>
 	/// Signed divide.

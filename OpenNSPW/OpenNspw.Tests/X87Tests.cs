@@ -3,7 +3,7 @@ using Xunit;
 
 namespace OpenNspw.Tests;
 
-// The x87's own fpatan and fcos, run natively, on Windows x64, which keeps the x87 and sets its control word to 0x27F,
+// The x87's own fpatan, fcos and fsin, run natively, on Windows x64, which keeps the x87 and sets its control word to 0x27F,
 // as 1.22's runtime does: the instructions of 1.22's directions and distances (set_frmtn_of_ships: fpatan at 0x417203,
 // fcos at 0x417265).
 internal static unsafe class NativeX87
@@ -56,6 +56,66 @@ internal static unsafe class NativeX87
 		)
 		: null;
 
+	// fld qword [rcx]; fsin; fstp tbyte [rdx]
+	private static readonly delegate* unmanaged<double*, byte*, void> FsinCode = IsAvailable
+		? (delegate* unmanaged<double*, byte*, void>)Emit(
+			64,
+			0xDD,
+			0x01,
+			0xD9,
+			0xFE,
+			0xDB,
+			0x3A,
+			0xC3
+		)
+		: null;
+
+	// fld qword [rcx+8] (x); fsin or fcos; fmul or fadd qword [rcx]; fstp qword [rdx]: a move's step and the position
+	// that takes the register itself.
+	private static delegate* unmanaged<double*, double*, void> Take(
+		int at,
+		byte function,
+		byte operation
+	)
+	{
+		return IsAvailable
+			? (delegate* unmanaged<double*, double*, void>)Emit(
+				at,
+				0xDD,
+				0x41,
+				0x08,
+				0xD9,
+				function,
+				0xDC,
+				operation,
+				0xDD,
+				0x1A,
+				0xC3
+			)
+			: null;
+	}
+
+	private static readonly delegate* unmanaged<double*, double*, void> SineTimesCode = Take(
+		80,
+		0xFE,
+		0x09
+	);
+	private static readonly delegate* unmanaged<double*, double*, void> CosineTimesCode = Take(
+		96,
+		0xFF,
+		0x09
+	);
+	private static readonly delegate* unmanaged<double*, double*, void> SinePlusCode = Take(
+		112,
+		0xFE,
+		0x01
+	);
+	private static readonly delegate* unmanaged<double*, double*, void> CosinePlusCode = Take(
+		128,
+		0xFF,
+		0x01
+	);
+
 	// fld qword [rcx+8] (dy); fld qword [rcx] (dx); fpatan; fmul qword [rcx+16]; fstp qword [rdx]
 	private static readonly delegate* unmanaged<double*, double*, void> DegreesCode = IsAvailable
 		? (delegate* unmanaged<double*, double*, void>)Emit(
@@ -95,6 +155,88 @@ internal static unsafe class NativeX87
 		)
 		: null;
 
+	// fld qword [rcx] (x); fsin; fld qword [rcx+8] (y); fcos; fmulp, faddp or fdivp st1, st0; fstp qword [rdx]: two
+	// registers that keep 64 bits, as the emulator's arithmetic takes them.
+	private static delegate* unmanaged<double*, double*, void> Pair(int at, byte operation)
+	{
+		return IsAvailable
+			? (delegate* unmanaged<double*, double*, void>)Emit(
+				at,
+				0xDD,
+				0x01,
+				0xD9,
+				0xFE,
+				0xDD,
+				0x41,
+				0x08,
+				0xD9,
+				0xFF,
+				0xDE,
+				operation,
+				0xDD,
+				0x1A,
+				0xC3
+			)
+			: null;
+	}
+
+	private static readonly delegate* unmanaged<double*, double*, void> SineTimesCosineCode = Pair(
+		160,
+		0xC9
+	);
+	private static readonly delegate* unmanaged<double*, double*, void> SinePlusCosineCode = Pair(
+		176,
+		0xC1
+	);
+	private static readonly delegate* unmanaged<double*, double*, void> SineOverCosineCode = Pair(
+		192,
+		0xF9
+	);
+
+	// fld qword [rcx] (x); fsin; fdiv qword [rcx+8]; fstp qword [rdx]
+	private static readonly delegate* unmanaged<double*, double*, void> SineOverCode = IsAvailable
+		? (delegate* unmanaged<double*, double*, void>)Emit(
+			208,
+			0xDD,
+			0x01,
+			0xD9,
+			0xFE,
+			0xDC,
+			0x71,
+			0x08,
+			0xDD,
+			0x1A,
+			0xC3
+		)
+		: null;
+
+	// fld qword [rcx+8] (y); fld qword [rcx] (x); fsin; fcom st1; fnstsw ax; fstp st0; fstp st0; mov [rdx], ax
+	private static readonly delegate* unmanaged<double*, ushort*, void> CompareSineCode =
+		IsAvailable
+			? (delegate* unmanaged<double*, ushort*, void>)Emit(
+				224,
+				0xDD,
+				0x41,
+				0x08,
+				0xDD,
+				0x01,
+				0xD9,
+				0xFE,
+				0xD8,
+				0xD1,
+				0xDF,
+				0xE0,
+				0xDD,
+				0xD8,
+				0xDD,
+				0xD8,
+				0x66,
+				0x89,
+				0x02,
+				0xC3
+			)
+			: null;
+
 	// The register as X87 gives it: 0 with a mantissa and an exponent of 0.
 	private static (ulong Mantissa, int Exponent, bool IsNegative) Register(byte* tenBytes)
 	{
@@ -120,6 +262,65 @@ internal static unsafe class NativeX87
 		var output = stackalloc byte[10];
 		FcosCode(&x, output);
 		return Register(output);
+	}
+
+	public static (ulong Mantissa, int Exponent, bool IsNegative) Fsin(double x)
+	{
+		var output = stackalloc byte[10];
+		FsinCode(&x, output);
+		return Register(output);
+	}
+
+	// fsin(x) or fcos(x) times a double, or plus one, rounded once.
+	public static double Times(double x, double factor, bool cosine)
+	{
+		var input = stackalloc double[2] { factor, x };
+		double result;
+		(cosine ? CosineTimesCode : SineTimesCode)(input, &result);
+		return result;
+	}
+
+	public static double Plus(double x, double addend, bool cosine)
+	{
+		var input = stackalloc double[2] { addend, x };
+		double result;
+		(cosine ? CosinePlusCode : SinePlusCode)(input, &result);
+		return result;
+	}
+
+	// fsin(x) times, plus or over fcos(y), each kept to 64 bits, rounded once.
+	public static double SineCosine(double x, double y, char operation)
+	{
+		var input = stackalloc double[2] { x, y };
+		double result;
+		var code = operation switch
+		{
+			'*' => SineTimesCosineCode,
+			'+' => SinePlusCosineCode,
+			_ => SineOverCosineCode,
+		};
+		code(input, &result);
+		return result;
+	}
+
+	// fsin(x) over a double, rounded once.
+	public static double SineOver(double x, double divisor)
+	{
+		var input = stackalloc double[2] { x, divisor };
+		double result;
+		SineOverCode(input, &result);
+		return result;
+	}
+
+	// fcom of fsin(x) with a double: -1, 0 or 1 as the register is below, equal to or above it.
+	public static int CompareSine(double x, double other)
+	{
+		var input = stackalloc double[2] { x, other };
+		ushort status;
+		CompareSineCode(input, &status);
+		return (status & 0x4000) != 0 ? 0
+			: (status & 0x0100) != 0 ? -1
+			: 1;
 	}
 
 	// nspw_math.Direction as 1.22 computes it.
@@ -279,6 +480,96 @@ public class X87Tests
 		}
 	}
 
+	// The moves' angles, a heading in degrees times 0.01745329251994: anywhere from -2π to 4π, near the multiples of
+	// π/2 and of π/4, and some far beyond.
+	private static double MoveArgument(Random random)
+	{
+		return random.Next(5) switch
+		{
+			0 => (random.NextDouble() * 1080 - 360) * all_head.DegreesToRadians,
+			1 => random.Next(-8, 17) * 45 * all_head.DegreesToRadians,
+			2 => (random.Next(-4, 9) * 90 + (random.NextDouble() - 0.5) * 1e-3)
+				* all_head.DegreesToRadians,
+			3 => (random.Next(-4, 9) * 90 + random.Next(-1000, 1001) * 0.001)
+				* all_head.DegreesToRadians,
+			_ => (random.NextDouble() - 0.5) * 2e6,
+		};
+	}
+
+	[Fact]
+	public void FsinIsTheX87s()
+	{
+		if (!NativeX87.IsAvailable)
+			return;
+
+		foreach (
+			var x in new[]
+			{
+				0.0,
+				-0.0,
+				1e-30,
+				-1e-30,
+				Math.ScaleB(1, -68),
+				Math.PI / 4,
+				Math.PI / 2,
+				Math.PI,
+				-Math.PI,
+				2 * Math.PI,
+				90 * all_head.DegreesToRadians,
+				180 * all_head.DegreesToRadians,
+				270 * all_head.DegreesToRadians,
+				360 * all_head.DegreesToRadians,
+				0.25,
+				0.5,
+				1.0,
+			}
+		)
+			AssertRegister(X87.Fsin(x), NativeX87.Fsin(x), $"fsin({x:R})");
+		var random = new Random(5);
+		for (var i = 0; i < 1_000_000; i++)
+		{
+			var x = random.Next(2) == 0 ? MoveArgument(random) : CosineArgument(random);
+			AssertRegister(X87.Fsin(x), NativeX87.Fsin(x), $"fsin({x:R})");
+		}
+	}
+
+	// fcos beyond the distances' 0 to π/2, as the moves take it.
+	[Fact]
+	public void FcosOfTheMovesIsTheX87s()
+	{
+		if (!NativeX87.IsAvailable)
+			return;
+
+		foreach (
+			var degrees in new[]
+			{
+				-360.0,
+				-270,
+				-180,
+				-90,
+				-45,
+				135,
+				180,
+				225,
+				270,
+				315,
+				360,
+				450,
+				720,
+			}
+		)
+		{
+			var x = degrees * all_head.DegreesToRadians;
+			AssertRegister(X87.Fcos(x), NativeX87.Fcos(x), $"fcos({x:R})");
+		}
+		var random = new Random(6);
+		for (var i = 0; i < 1_000_000; i++)
+		{
+			var x = MoveArgument(random);
+			AssertRegister(X87.Fcos(x), NativeX87.Fcos(x), $"fcos({x:R})");
+		}
+	}
+
 	// What reaches the battle, a double, is the x87's; NSPW NET's doubles differ in a fifth of the directions and a
 	// third of the distances.
 	[Fact]
@@ -327,12 +618,41 @@ public class X87Tests
 		}
 	}
 
+	// A move's length or a position: whole and fractional, up to 20000, of either sign, and small.
+	private static double Operand(Random random)
+	{
+		var value = random.Next(4) switch
+		{
+			0 => random.Next(1, 600),
+			1 => random.Next(0, 20000) + random.NextDouble(),
+			2 => random.NextDouble() * 20,
+			_ => Math.ScaleB(1 + random.NextDouble(), random.Next(-20, 20)),
+		};
+		return random.Next(3) == 0 ? -value : value;
+	}
+
+	// The angles of the moves, as X87Shortcut takes them.
+	private static IEnumerable<double> MoveArguments(int count)
+	{
+		var random = new Random(7);
+		for (var i = 0; i < count; i++)
+		{
+			var x = MoveArgument(random);
+			if (Math.Abs(x) <= 64)
+				yield return x;
+		}
+	}
+
 	// The estimates are within 2^-61 of X87's registers, a quarter of X87Shortcut's margin.
 	[Fact]
 	public void TheShortcutsEstimatesAreNearTheRegisters()
 	{
 		foreach (var (dx, dy) in Vectors(500_000))
-			AssertNear(X87Shortcut.ArcTangent(dy, dx), X87.Fpatan(dy, dx), $"fpatan({dy:R}, {dx:R})");
+			AssertNear(
+				X87Shortcut.ArcTangent(dy, dx),
+				X87.Fpatan(dy, dx),
+				$"fpatan({dy:R}, {dx:R})"
+			);
 		var random = new Random(4);
 		for (var i = 0; i < 500_000; i++)
 		{
@@ -341,6 +661,67 @@ public class X87Tests
 		}
 		foreach (var x in CosineArguments(1_000_000))
 			AssertNear(X87Shortcut.Cosine(x), X87.Fcos(x), $"fcos({x:R})");
+		foreach (var x in MoveArguments(1_000_000))
+		{
+			if (X87Shortcut.SineOrCosineOf(x, true) is { } cosine)
+				AssertNear(cosine, X87.Fcos(x), $"fcos({x:R})");
+			if (X87Shortcut.SineOrCosineOf(x, false) is { } sine)
+				AssertNear(sine, X87.Fsin(x), $"fsin({x:R})");
+		}
+	}
+
+	// fmul and fadd of the register fsin or fcos leaves, as X87 computes them, are the x87's.
+	[Fact]
+	public void MultiplyAndAddAreTheX87s()
+	{
+		if (!NativeX87.IsAvailable)
+			return;
+
+		var random = new Random(8);
+		for (var i = 0; i < 1_000_000; i++)
+		{
+			var x = MoveArgument(random);
+			var operand = Operand(random);
+			var cosine = random.Next(2) == 0;
+			var register = cosine ? X87.Fcos(x) : X87.Fsin(x);
+			Assert.Equal(NativeX87.Times(x, operand, cosine), X87.Multiply(register, operand));
+			Assert.Equal(NativeX87.Plus(x, operand, cosine), X87.Add(register, operand));
+		}
+	}
+
+	// The emulator's arithmetic (X87Arithmetic): two registers that keep 64 bits multiplied, added or divided, one
+	// divided by a double, and compared with one, are the x87's.
+	[Fact]
+	public void TheEmulatorsArithmeticIsTheX87s()
+	{
+		if (!NativeX87.IsAvailable)
+			return;
+
+		var random = new Random(10);
+		for (var i = 0; i < 1_000_000; i++)
+		{
+			var (x, y) = (MoveArgument(random), MoveArgument(random));
+			var (sine, cosine) = (X87.Fsin(x), X87.Fcos(y));
+			Assert.Equal(NativeX87.SineCosine(x, y, '*'), X87.Multiply(sine, cosine));
+			Assert.Equal(NativeX87.SineCosine(x, y, '+'), X87.Add(sine, cosine));
+			if (cosine.Mantissa != 0)
+				Assert.Equal(NativeX87.SineCosine(x, y, '/'), X87.Divide(sine, cosine));
+			var divisor = Operand(random);
+			if (divisor != 0)
+				Assert.Equal(NativeX87.SineOver(x, divisor), X87.Divide(sine, X87.Load(divisor)));
+			// The register against its own rounding and the doubles next to it.
+			var rounded = X87.Round(sine);
+			foreach (
+				var other in new[]
+				{
+					rounded,
+					Math.BitDecrement(rounded),
+					Math.BitIncrement(rounded),
+					divisor,
+				}
+			)
+				Assert.Equal(NativeX87.CompareSine(x, other), X87.Compare(sine, X87.Load(other)));
+		}
 	}
 
 	// The shortcut's doubles are X87's.
@@ -354,5 +735,20 @@ public class X87Tests
 			);
 		foreach (var x in CosineArguments(1_000_000))
 			Assert.Equal(X87.Divide(5450, X87.Fcos(x)), X87Shortcut.DivideByCosine(5450, x));
+		var random = new Random(9);
+		foreach (var x in MoveArguments(1_000_000))
+		{
+			var operand = Operand(random);
+			var cosine = random.Next(2) == 0;
+			var register = cosine ? X87.Fcos(x) : X87.Fsin(x);
+			Assert.Equal(
+				X87.Multiply(register, operand),
+				X87Shortcut.MultiplySineOrCosine(x, operand, cosine)
+			);
+			Assert.Equal(
+				X87.Add(register, operand),
+				X87Shortcut.AddSineOrCosine(x, operand, cosine)
+			);
+		}
 	}
 }
