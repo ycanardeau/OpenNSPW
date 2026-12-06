@@ -13,8 +13,8 @@ bit, on every platform: the directions and distances (`nspw_math.Direction` and 
 multiply by a sine or a cosine, or add one (The moves), and the computer player's (`ComputerStrategy`). The emulator,
 which the tests compare the computer player with, computes as 1.22's x87 too (The emulator). With the directions and
 distances alone, s6/303 followed 1.22 to its end, and so did every other trace recorded on Windows, but s1/103 and s1/8
-as first recorded, which their recordings of 30 November replace (Tests). With the moves and the computer player, the
-traces are being replayed again (What is left).
+as first recorded, which their recordings of 30 November replace (Tests). With the moves and the computer player too,
+all 316 traces follow to their end (Tests).
 
 ## What 1.22 does
 
@@ -111,7 +111,11 @@ under control word `0x27F`, and compares every bit:
 
 Elsewhere the native tests return without checking. Every trace of 1.22 was replayed with the rule: all 316 follow to
 their end, s6/303 included. s1/103 and s1/8 follow in their recordings of 30 November, which replace their first
-ones: those part as they did before the rule.
+ones: those part as they did before the rule. With the moves and the computer player at the x87's precision too, all 316
+were replayed again on 6 December, and all follow to their end.
+
+The replay compares doubles within a millionth ([Verification.md](Verification.md)), so a last bit shows only where a
+decision rests on it.
 
 ## The moves
 
@@ -202,14 +206,6 @@ check every converted site of `PlanComputerStrategy`, `PlanComputerRoute` and `S
 `DoublesAreNotCpuStrtgyAsTheX87Computes` shows that they see the last bits: the strategy with NSPW NET's doubles parts
 from the emulated original in scenario 101. The routes' points do not
 change with the last bits in the scenarios tried; they decide only which way a ship goes.
-
-## What is left
-
-**Verify**: every trace replayed (316 now, 8 to 10 hours a pass). With the moves and the computer player converted, only
-s6/303, s1/2, s1/209 and s1/304 have been replayed so far.
-
-The replay compares doubles within a millionth ([Verification.md](Verification.md)), so a last bit shows only where a
-decision rests on it.
 
 ## The processor
 `fsin`, `fcos` and `fpatan` are not correctly rounded, and Intel's and AMD's processors are known to differ in their last
